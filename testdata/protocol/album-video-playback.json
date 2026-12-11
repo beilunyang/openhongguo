@@ -1,0 +1,12 @@
+{
+  "code": 0,
+  "message": "success",
+  "data": {
+    "7100000000000311": {
+      "expire_time": 1893456000,
+      "video_width": 1280,
+      "video_height": 720,
+      "video_model": "{\"status\":10,\"message\":\"success\",\"video_id\":\"v-album-fixture\",\"media_type\":\"video\",\"video_duration\":146.6,\"url_expire\":1893456000,\"video_list\":[{\"main_url\":\"https://media.invalid/album-720.mp4\",\"backup_url\":\"https://media.invalid/album-720-backup.mp4\",\"gear_des_key\":\"0:MP4|1:normal|2:h265_hvc1|4:720p|5:normal\",\"check_info\":{\"check_info\":\"c:0-100-fixture\"},\"video_meta\":{\"definition\":\"720p\",\"quality\":\"normal\",\"vtype\":\"mp4\",\"codec_type\":\"bytevc1\",\"vwidth\":1280,\"vheight\":720,\"bitrate\":800000,\"size\":9000000}}]}"
+    }
+  }
+}

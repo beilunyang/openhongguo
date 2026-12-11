@@ -278,8 +278,8 @@ export class Client {
   categoryLanding(categoryId, options = {}) {
     return this.#invoke('categoryLanding', categoryId, options);
   }
-  resolvePlayback(episodeId) {
-    return this.#invoke('resolvePlayback', episodeId);
+  resolvePlayback(episodeId, options = {}) {
+    return this.#invoke('resolvePlayback', episodeId, options);
   }
   resetDevice() {
     return this.#invoke('resetDevice');

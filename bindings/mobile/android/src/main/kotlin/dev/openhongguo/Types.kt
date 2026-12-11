@@ -5,7 +5,13 @@ package dev.openhongguo
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Album 是多季的合集，来自 /novel/player/album_detail/v1/。 */
+/**
+ * Album 是多季的合集，来自 /novel/player/album_detail/v1/。
+ *
+ * UGC 为 true 时，这是用户上传的合集（content_type 1003，搜索结果里标「合集」）：
+ * Seasons 的每一项是一个单集视频（content_type 1001），Index 是它在合集中的集号。
+ * 这些视频用 PlaybackOptions{AlbumVideo: true} 取播放地址。
+ */
 data class Album(
     val id: String = "",
     val title: String = "",
@@ -14,6 +20,17 @@ data class Album(
     val coverExpiresAt: String = "",
     val seasonCount: Int = 0,
     val seasons: List<Season> = emptyList(),
+    val ugc: Boolean = false,
+    /**
+     * Owner 是上传合集的用户名；EpisodeCount 是合集的总集数；
+     * HotText 是热度文案（"918万热度"）；Subtitles 是标题下方的状态行。
+     * 这几项只在 UGC 合集中有。
+     */
+    val owner: String = "",
+    val episodeCount: Int = 0,
+    val hotText: String = "",
+    val status: SeriesStatus = SeriesStatus(0),
+    val subtitles: List<String> = emptyList(),
 ) {
     /** 编码成与 Go SDK 相同的 JSON。 */
     fun toJson(): JSONObject = JSONObject().apply {
@@ -24,6 +41,12 @@ data class Album(
         put("cover_expires_at", coverExpiresAt)
         put("season_count", seasonCount)
         put("seasons", JSONArray(seasons.map { it.toJson() }))
+        put("ugc", ugc)
+        put("owner", owner)
+        put("episode_count", episodeCount)
+        put("hot_text", hotText)
+        put("status", status.value)
+        put("subtitles", JSONArray(subtitles))
     }
 
     companion object {
@@ -36,6 +59,12 @@ data class Album(
             coverExpiresAt = o.opt("cover_expires_at").asString(),
             seasonCount = o.opt("season_count").asInt(),
             seasons = o.opt("seasons").asList { Season.fromJson(it.asObject()) },
+            ugc = o.opt("ugc").asBoolean(),
+            owner = o.opt("owner").asString(),
+            episodeCount = o.opt("episode_count").asInt(),
+            hotText = o.opt("hot_text").asString(),
+            status = SeriesStatus(o.opt("status").asInt()),
+            subtitles = o.opt("subtitles").asList { it.asString() },
         )
     }
 }
@@ -1138,6 +1167,8 @@ data class Season(
     val coverUrl: String = "",
     val episodeCount: Int = 0,
     val status: SeriesStatus = SeriesStatus(0),
+    /** DurationSeconds 是视频时长（秒），只在 UGC 合集中有。 */
+    val durationSeconds: Int = 0,
 ) {
     /** 编码成与 Go SDK 相同的 JSON。 */
     fun toJson(): JSONObject = JSONObject().apply {
@@ -1147,6 +1178,7 @@ data class Season(
         put("cover_url", coverUrl)
         put("episode_count", episodeCount)
         put("status", status.value)
+        put("duration_seconds", durationSeconds)
     }
 
     companion object {
@@ -1158,6 +1190,7 @@ data class Season(
             coverUrl = o.opt("cover_url").asString(),
             episodeCount = o.opt("episode_count").asInt(),
             status = SeriesStatus(o.opt("status").asInt()),
+            durationSeconds = o.opt("duration_seconds").asInt(),
         )
     }
 }
@@ -1174,7 +1207,11 @@ data class Series(
      */
     val coverExpiresAt: String = "",
     val episodeCount: Int = 0,
-    /** Author、Category 和 Words 由分类页的行填充。 */
+    /**
+     * Author、Category 和 Words 由分类页的行填充。
+     * 搜索结果里的合集卡片 Category 为 CategoryAlbum，ID 是合集 id，
+     * 要用 GetAlbum 打开，不能当作短剧 id。
+     */
     val author: String = "",
     val category: String = "",
     val words: Long = 0L,
@@ -1330,7 +1367,11 @@ data class SeriesSummary(
      */
     val coverExpiresAt: String = "",
     val episodeCount: Int = 0,
-    /** Author、Category 和 Words 由分类页的行填充。 */
+    /**
+     * Author、Category 和 Words 由分类页的行填充。
+     * 搜索结果里的合集卡片 Category 为 CategoryAlbum，ID 是合集 id，
+     * 要用 GetAlbum 打开，不能当作短剧 id。
+     */
     val author: String = "",
     val category: String = "",
     val words: Long = 0L,
@@ -1671,6 +1712,21 @@ data class LandingOptions(
         tab?.let { put("tab", it) }
         filters?.let { put("filters", JSONObject(it)) }
         cursor?.let { put("cursor", it) }
+    }
+}
+
+/** PlaybackOptions 选择播放接口的变体。零值适用于短剧的分集。 */
+data class PlaybackOptions(
+    /**
+     * AlbumVideo 表示 episodeID 是 UGC 合集中的一个视频（content_type 1001，
+     * 即 Album.UGC 为 true 时 Season.SeriesID 的值）。V5 请求改用 "1001" 键，
+     * 用 "1004" 键会返回 content_gone。这类视频是明文的，它的 gear_des_key
+     * 和 check_info 不表示加密。
+     */
+    val albumVideo: Boolean? = null,
+) {
+    internal fun toJson(): JSONObject = JSONObject().apply {
+        albumVideo?.let { put("albumVideo", it) }
     }
 }
 

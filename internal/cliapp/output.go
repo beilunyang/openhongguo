@@ -69,6 +69,10 @@ func printValue(w io.Writer, v any, asJSON bool) error {
 	switch x := v.(type) {
 	case *sdk.Page[model.SeriesSummary]:
 		for _, s := range x.Items {
+			if s.Category == model.CategoryAlbum {
+				fmt.Fprintf(w, "%s\t%s\t%d\talbum\n", s.ID, s.Title, s.EpisodeCount)
+				continue
+			}
 			fmt.Fprintf(w, "%s\t%s\t%d\n", s.ID, s.Title, s.EpisodeCount)
 		}
 		if x.Cursor != "" {
@@ -176,6 +180,13 @@ func printValue(w io.Writer, v any, asJSON bool) error {
 			fmt.Fprintf(w, "cursor\t%d\n", x.NextOffset)
 		}
 	case *model.Album:
+		if x.UGC {
+			fmt.Fprintf(w, "%s\t%s\t%d episodes\tugc\t%s\n", x.ID, x.Title, len(x.Seasons), x.Owner)
+			for _, season := range x.Seasons {
+				fmt.Fprintf(w, "episode\t%d\t%s\t%s\t%ds\n", season.Index, season.SeriesID, season.Title, season.DurationSeconds)
+			}
+			break
+		}
 		fmt.Fprintf(w, "%s\t%s\t%d seasons\n", x.ID, x.Title, x.SeasonCount)
 		for _, season := range x.Seasons {
 			fmt.Fprintf(w, "season\t%d\t%s\t%s\t%d\t%s\n",

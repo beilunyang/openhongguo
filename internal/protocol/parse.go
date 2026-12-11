@@ -106,6 +106,17 @@ func (f *flexInt64) UnmarshalJSON(b []byte) error {
 type catalogVideo struct {
 	SeriesID    flexString `json:"series_id"`
 	Title       string     `json:"title"`
+	ContentType int        `json:"content_type"`
+	// AlbumInfo 只在合集卡片（content_type 1003）上有，这类卡片的
+	// video_detail 是空的，合集 id 和集数都在这里。
+	AlbumInfo *struct {
+		ID           flexString `json:"album_id_str"`
+		Numeric      flexString `json:"album_id"`
+		Title        string     `json:"title"`
+		Intro        string     `json:"intro"`
+		Cover        string     `json:"cover"`
+		EpisodeCount int        `json:"episode_cnt"`
+	} `json:"album_info"`
 	VideoDetail struct {
 		Title        string            `json:"series_title"`
 		Intro        string            `json:"series_intro"`
@@ -450,6 +461,17 @@ func ParseSearchTab(raw []byte, tabType int) (*CatalogPage, error) {
 				// Series cards carry video_detail.series_title. Query and
 				// discussion cells reuse title without that field.
 				// The 视频 tab nests the series title under video_detail_list.
+				if a := v.AlbumInfo; a != nil && v.ContentType == int(model.ContentAlbum) {
+					aid := firstNonEmpty(a.ID.String(), a.Numeric.String())
+					atitle := strings.TrimSpace(a.Title)
+					if aid != "" && atitle != "" {
+						page.Items = append(page.Items, model.SeriesSummary{
+							ID: aid, Title: atitle, Description: a.Intro, CoverURL: a.Cover,
+							EpisodeCount: a.EpisodeCount, Category: model.CategoryAlbum,
+						})
+					}
+					continue
+				}
 				title := strings.TrimSpace(v.VideoDetail.Title)
 				id := v.SeriesID.String()
 				if id != "" && title != "" {
@@ -748,6 +770,18 @@ func parseSeriesPayload(payload wireSeriesPayload) (*model.Series, []model.Episo
 // Keys and per-segment check data are used only to set Protected; they are
 // never copied into the returned model.
 func ParsePlayback(raw []byte, episodeID string) (*model.Playback, error) {
+	return parsePlayback(raw, episodeID, false)
+}
+
+// ParsePUGCPlayback reads the model of a PUGC video (one episode of a UGC
+// album). Its clear MP4 representations still carry gear_des_key (a format
+// descriptor such as "0:MP4|1:normal|...") and check_info, so only
+// encrypt_info, spade_a, kid, encryption_method, and encrypt mark protection.
+func ParsePUGCPlayback(raw []byte, episodeID string) (*model.Playback, error) {
+	return parsePlayback(raw, episodeID, true)
+}
+
+func parsePlayback(raw []byte, episodeID string, pugc bool) (*model.Playback, error) {
 	var env struct {
 		Code    flexString                 `json:"code"`
 		Message string                     `json:"message"`
@@ -851,6 +885,7 @@ func ParsePlayback(raw []byte, episodeID string) (*model.Playback, error) {
 	}
 	protected := 0
 	for _, item := range items {
+		item.pugc = pugc
 		stream := item.stream(video.KeySeed)
 		if stream.URL == "" {
 			continue
@@ -907,6 +942,8 @@ func playbackItemsList(raw []json.RawMessage) ([]playbackItem, error) {
 // playbackItem is one representation. Resolution fields may sit on the item or
 // inside video_meta; the shipped model uses video_meta.
 type playbackItem struct {
+	// pugc is set by ParsePUGCPlayback; see there.
+	pugc        bool
 	MainURL     string          `json:"main_url"`
 	BackupURL   string          `json:"backup_url"`
 	BackupURL1  string          `json:"backup_url_1"`
@@ -1017,13 +1054,13 @@ func (it playbackItem) protection() (bool, string) {
 		// A non-object marker such as "protected" still marks the stream.
 		return true, method
 	}
-	if it.GearDESKey != "" || it.SpadeA != "" || it.Kid != "" || method != "" {
+	if (it.GearDESKey != "" && !it.pugc) || it.SpadeA != "" || it.Kid != "" || method != "" {
 		return true, method
 	}
 	if jsonTruthy(it.Encrypt) {
 		return true, method
 	}
-	if len(nonEmptyJSON(it.CheckInfo)) > 0 {
+	if !it.pugc && len(nonEmptyJSON(it.CheckInfo)) > 0 {
 		return true, method
 	}
 	return false, method
@@ -1208,6 +1245,20 @@ func ParseAlbum(raw []byte, albumID string) (*model.Album, error) {
 		SeasonNm flexInt         `json:"season_cnt"`
 		List     json.RawMessage `json:"video_list"`
 		Series   json.RawMessage `json:"series_list"`
+		// UGC 合集不用 album_ 前缀，分集在 video_detail_list 中。
+		UGCTitle string          `json:"title"`
+		UGCCover string          `json:"cover"`
+		UGCIntro string          `json:"intro"`
+		Details  json.RawMessage `json:"video_detail_list"`
+		Episodes int             `json:"episode_cnt"`
+		Status   int             `json:"series_status"`
+		HotText  string          `json:"hot_score_text"`
+		Subs     []string        `json:"sub_title_list"`
+		Owner    struct {
+			Base struct {
+				Name string `json:"user_name"`
+			} `json:"base_info"`
+		} `json:"ugc_user_info"`
 	}
 	if err := json.Unmarshal(body, &album); err != nil {
 		return nil, fmt.Errorf("album model is not JSON: %w", err)
@@ -1219,13 +1270,27 @@ func ParseAlbum(raw []byte, albumID string) (*model.Album, error) {
 	if id == "" {
 		id = albumID
 	}
+	cover := firstNonEmpty(album.Cover, album.UGCCover)
 	out := &model.Album{
-		ID: id, Title: album.Title, Description: album.Intro, CoverURL: album.Cover,
-		CoverExpiresAt: URLLifetime(album.Cover), SeasonCount: int(album.SeasonNm),
+		ID: id, Title: firstNonEmpty(album.Title, album.UGCTitle), Description: firstNonEmpty(album.Intro, album.UGCIntro),
+		CoverURL: cover, CoverExpiresAt: URLLifetime(cover), SeasonCount: int(album.SeasonNm),
+	}
+	absent := func(raw json.RawMessage) bool {
+		b := bytes.TrimSpace(raw)
+		return len(b) == 0 || string(b) == "null"
 	}
 	entries := album.Series
-	if len(bytes.TrimSpace(entries)) == 0 || string(bytes.TrimSpace(entries)) == "null" {
+	if absent(entries) {
 		entries = album.List
+	}
+	if absent(entries) && !absent(album.Details) {
+		entries = album.Details
+		out.UGC = true
+		out.Owner = strings.TrimSpace(album.Owner.Base.Name)
+		out.EpisodeCount = album.Episodes
+		out.HotText = album.HotText
+		out.Status = model.SeriesStatus(album.Status)
+		out.Subtitles = album.Subs
 	}
 	var rows []struct {
 		ID     flexString `json:"series_id_str"`
@@ -1235,22 +1300,28 @@ func ParseAlbum(raw []byte, albumID string) (*model.Album, error) {
 		Cover  string     `json:"series_cover"`
 		Count  int        `json:"episode_cnt"`
 		Status int        `json:"series_status"`
+		Dur    int        `json:"duration"`
 	}
-	if len(bytes.TrimSpace(entries)) > 0 && string(bytes.TrimSpace(entries)) != "null" {
+	if !absent(entries) {
 		if err := json.Unmarshal(entries, &rows); err != nil {
 			return nil, fmt.Errorf("album season list is invalid: %w", err)
 		}
 	}
 	seasons := make([]model.Season, 0, len(rows))
-	for _, r := range rows {
+	for i, r := range rows {
 		sid := r.ID.String()
 		if sid == "" {
 			sid = r.Num.String()
 		}
-		seasons = append(seasons, model.Season{
+		season := model.Season{
 			SeriesID: sid, Title: r.Title, Index: r.Index,
 			CoverURL: r.Cover, EpisodeCount: r.Count, Status: model.SeriesStatus(r.Status),
-		})
+		}
+		if out.UGC {
+			// UGC 合集的每一行是一集，没有 season_index，按列出的顺序编号。
+			season.Index, season.EpisodeCount, season.DurationSeconds = i+1, 1, r.Dur
+		}
+		seasons = append(seasons, season)
 	}
 	out.Seasons = seasons
 	if out.SeasonCount == 0 {
