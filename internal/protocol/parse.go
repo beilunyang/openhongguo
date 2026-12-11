@@ -770,18 +770,6 @@ func parseSeriesPayload(payload wireSeriesPayload) (*model.Series, []model.Episo
 // Keys and per-segment check data are used only to set Protected; they are
 // never copied into the returned model.
 func ParsePlayback(raw []byte, episodeID string) (*model.Playback, error) {
-	return parsePlayback(raw, episodeID, false)
-}
-
-// ParsePUGCPlayback reads the model of a PUGC video (one episode of a UGC
-// album). Its clear MP4 representations still carry gear_des_key (a format
-// descriptor such as "0:MP4|1:normal|...") and check_info, so only
-// encrypt_info, spade_a, kid, encryption_method, and encrypt mark protection.
-func ParsePUGCPlayback(raw []byte, episodeID string) (*model.Playback, error) {
-	return parsePlayback(raw, episodeID, true)
-}
-
-func parsePlayback(raw []byte, episodeID string, pugc bool) (*model.Playback, error) {
 	var env struct {
 		Code    flexString                 `json:"code"`
 		Message string                     `json:"message"`
@@ -885,7 +873,6 @@ func parsePlayback(raw []byte, episodeID string, pugc bool) (*model.Playback, er
 	}
 	protected := 0
 	for _, item := range items {
-		item.pugc = pugc
 		stream := item.stream(video.KeySeed)
 		if stream.URL == "" {
 			continue
@@ -942,8 +929,6 @@ func playbackItemsList(raw []json.RawMessage) ([]playbackItem, error) {
 // playbackItem is one representation. Resolution fields may sit on the item or
 // inside video_meta; the shipped model uses video_meta.
 type playbackItem struct {
-	// pugc is set by ParsePUGCPlayback; see there.
-	pugc        bool
 	MainURL     string          `json:"main_url"`
 	BackupURL   string          `json:"backup_url"`
 	BackupURL1  string          `json:"backup_url_1"`
@@ -1054,16 +1039,33 @@ func (it playbackItem) protection() (bool, string) {
 		// A non-object marker such as "protected" still marks the stream.
 		return true, method
 	}
-	if (it.GearDESKey != "" && !it.pugc) || it.SpadeA != "" || it.Kid != "" || method != "" {
+	// gear_des_key is a format descriptor ("0:MP4|1:encrypt|2:h265_hvc1|4:720p|...").
+	// Clear representations carry it and check_info too, so those two only mark
+	// protection when the descriptor does not say 1:normal.
+	clear := gearSaysClear(it.GearDESKey)
+	if (it.GearDESKey != "" && !clear) || it.SpadeA != "" || it.Kid != "" || method != "" {
 		return true, method
 	}
 	if jsonTruthy(it.Encrypt) {
 		return true, method
 	}
-	if !it.pugc && len(nonEmptyJSON(it.CheckInfo)) > 0 {
+	if !clear && len(nonEmptyJSON(it.CheckInfo)) > 0 {
 		return true, method
 	}
 	return false, method
+}
+
+// gearSaysClear reports whether a gear_des_key names its representation
+// unencrypted: field 1 is "normal" (an encrypted one says "encrypt"). Seen on
+// UGC album videos and on single clear episodes of otherwise encrypted series
+// (2026-12-11).
+func gearSaysClear(key string) bool {
+	for _, part := range strings.Split(key, "|") {
+		if v, ok := strings.CutPrefix(part, "1:"); ok {
+			return v == "normal"
+		}
+	}
+	return false
 }
 
 // playbackItems accepts video_list as an array or as an object keyed by

@@ -942,8 +942,7 @@ export interface PlaybackOptions {
   /**
    * AlbumVideo 表示 episodeID 是 UGC 合集中的一个视频（content_type 1001，
    * 即 Album.UGC 为 true 时 Season.SeriesID 的值）。V5 请求改用 "1001" 键，
-   * 用 "1004" 键会返回 content_gone。这类视频是明文的，它的 gear_des_key
-   * 和 check_info 不表示加密。
+   * 用 "1004" 键会返回 content_gone。
    */
   albumVideo?: boolean;
 }

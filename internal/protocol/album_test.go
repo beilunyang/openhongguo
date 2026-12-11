@@ -62,23 +62,28 @@ func TestParseAlbumKeepsMultiSeasonShape(t *testing.T) {
 	}
 }
 
-func TestParsePUGCPlaybackIgnoresFormatDescriptor(t *testing.T) {
-	raw := fixture(t, "album-video-playback.json")
-	// The plain parser reads gear_des_key and check_info as protection.
-	if pb, err := ParsePlayback(raw, "7100000000000311"); err != nil || !pb.Protected {
-		t.Fatalf("series parser: protected = %v err = %v", pb != nil && pb.Protected, err)
-	}
-	pb, err := ParsePUGCPlayback(raw, "7100000000000311")
+func TestParsePlaybackReadsNormalGearAsClear(t *testing.T) {
+	raw := string(fixture(t, "album-video-playback.json"))
+	pb, err := ParsePlayback([]byte(raw), "7100000000000311")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if pb.Protected || len(pb.Streams) != 1 || pb.Streams[0].Protected || pb.Streams[0].URL != "https://media.invalid/album-720.mp4" {
 		t.Fatalf("playback = %+v", pb)
 	}
-	// encrypt_info still marks an album video as protected.
-	marked := strings.Replace(string(raw), `\"gear_des_key\"`, `\"encrypt_info\":{\"encrypt\":true},\"gear_des_key\"`, 1)
-	if pb, err := ParsePUGCPlayback([]byte(marked), "7100000000000311"); err != nil || !pb.Protected {
-		t.Fatalf("encrypted album video: protected = %v err = %v", pb != nil && pb.Protected, err)
+	gear := `\"gear_des_key\"`
+	for _, c := range []struct{ name, old, new string }{
+		{"encrypt gear", "1:normal", "1:encrypt"},
+		{"encrypt_info", gear, `\"encrypt_info\":{\"encrypt\":true},` + gear},
+		{"spade_a", gear, `\"spade_a\":\"fixture-spade\",` + gear},
+	} {
+		marked := strings.Replace(raw, c.old, c.new, 1)
+		if marked == raw {
+			t.Fatalf("%s: fixture has no %s", c.name, c.old)
+		}
+		if pb, err := ParsePlayback([]byte(marked), "7100000000000311"); err != nil || !pb.Protected {
+			t.Fatalf("%s: protected = %v err = %v", c.name, pb != nil && pb.Protected, err)
+		}
 	}
 }
 
