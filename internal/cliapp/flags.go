@@ -22,6 +22,7 @@ type flags struct {
 	filters   []string
 	episodes  string
 	dir       string
+	album     bool
 	jobs      int
 	all       bool
 	pages     int
@@ -305,6 +306,11 @@ func parseFlags(args []string) (flags, error) {
 				return flags{}, usage("--all takes no value")
 			}
 			f.all = true
+		case "album":
+			if has {
+				return flags{}, usage("--album takes no value")
+			}
+			f.album = true
 		case "pages":
 			if !has {
 				if i+1 >= len(args) {

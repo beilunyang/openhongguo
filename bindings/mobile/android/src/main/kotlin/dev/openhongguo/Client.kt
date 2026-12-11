@@ -202,8 +202,8 @@ class OpenhongguoClient internal constructor(private val engine: Engine) {
         CategoryPage.fromJson(call("categoryLanding", categoryId, options.toJson()).asObject())
 
     /** 一集的播放模型；加密剧集同时给出内容密钥。 */
-    suspend fun resolvePlayback(episodeId: String): PlaybackResult {
-        val o = call("resolvePlayback", episodeId).asObject()
+    suspend fun resolvePlayback(episodeId: String, options: PlaybackOptions = PlaybackOptions()): PlaybackResult {
+        val o = call("resolvePlayback", episodeId, options.toJson()).asObject()
         return PlaybackResult(
             playback = Playback.fromJson(o.opt("playback").asObject()),
             contentKey = (o.opt("contentKey") as? JSONObject)?.let(ContentKey::fromJson),

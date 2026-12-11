@@ -364,8 +364,8 @@ public final class OpenhongguoClient: Sendable {
     }
 
     /// 一集的播放模型；加密剧集同时给出内容密钥。
-    public func resolvePlayback(_ episodeId: String) async throws -> PlaybackResult {
-        let r: PlaybackEnvelope = try await call("resolvePlayback", episodeId)
+    public func resolvePlayback(_ episodeId: String, options: PlaybackOptions = PlaybackOptions()) async throws -> PlaybackResult {
+        let r: PlaybackEnvelope = try await call("resolvePlayback", episodeId, options)
         return PlaybackResult(playback: r.playback, contentKey: r.contentKey, contentKeyError: r.contentKeyError)
     }
 

@@ -3,6 +3,10 @@
 part of '../openhongguo.dart';
 
 /// Album 是多季的合集，来自 /novel/player/album_detail/v1/。
+///
+/// UGC 为 true 时，这是用户上传的合集（content_type 1003，搜索结果里标「合集」）：
+/// Seasons 的每一项是一个单集视频（content_type 1001），Index 是它在合集中的集号。
+/// 这些视频用 PlaybackOptions{AlbumVideo: true} 取播放地址。
 class Album {
   final String id;
   final String title;
@@ -11,6 +15,15 @@ class Album {
   final String coverExpiresAt;
   final int seasonCount;
   final List<Season> seasons;
+  final bool ugc;
+  /// Owner 是上传合集的用户名；EpisodeCount 是合集的总集数；
+  /// HotText 是热度文案（"918万热度"）；Subtitles 是标题下方的状态行。
+  /// 这几项只在 UGC 合集中有。
+  final String owner;
+  final int episodeCount;
+  final String hotText;
+  final SeriesStatus status;
+  final List<String> subtitles;
 
   const Album({
     this.id = '',
@@ -20,6 +33,12 @@ class Album {
     this.coverExpiresAt = '',
     this.seasonCount = 0,
     this.seasons = const [],
+    this.ugc = false,
+    this.owner = '',
+    this.episodeCount = 0,
+    this.hotText = '',
+    this.status = const SeriesStatus(0),
+    this.subtitles = const [],
   });
 
   /// 从 Go SDK 输出的 JSON 解码；缺省的字段取零值。
@@ -31,6 +50,12 @@ class Album {
         coverExpiresAt: _asString(j['cover_expires_at']),
         seasonCount: _asInt(j['season_count']),
         seasons: _asList(j['seasons'], (e) => Season.fromJson(_asMap(e))),
+        ugc: _asBool(j['ugc']),
+        owner: _asString(j['owner']),
+        episodeCount: _asInt(j['episode_count']),
+        hotText: _asString(j['hot_text']),
+        status: SeriesStatus(_asInt(j['status'])),
+        subtitles: _asList(j['subtitles'], (e) => _asString(e)),
       );
 
   /// 编码成与 Go SDK 相同的 JSON。
@@ -42,6 +67,12 @@ class Album {
         'cover_expires_at': coverExpiresAt,
         'season_count': seasonCount,
         'seasons': seasons.map((e) => e.toJson()).toList(),
+        'ugc': ugc,
+        'owner': owner,
+        'episode_count': episodeCount,
+        'hot_text': hotText,
+        'status': status.value,
+        'subtitles': subtitles,
       };
 }
 
@@ -1330,6 +1361,8 @@ class Season {
   final String coverUrl;
   final int episodeCount;
   final SeriesStatus status;
+  /// DurationSeconds 是视频时长（秒），只在 UGC 合集中有。
+  final int durationSeconds;
 
   const Season({
     this.seriesId = '',
@@ -1338,6 +1371,7 @@ class Season {
     this.coverUrl = '',
     this.episodeCount = 0,
     this.status = const SeriesStatus(0),
+    this.durationSeconds = 0,
   });
 
   /// 从 Go SDK 输出的 JSON 解码；缺省的字段取零值。
@@ -1348,6 +1382,7 @@ class Season {
         coverUrl: _asString(j['cover_url']),
         episodeCount: _asInt(j['episode_count']),
         status: SeriesStatus(_asInt(j['status'])),
+        durationSeconds: _asInt(j['duration_seconds']),
       );
 
   /// 编码成与 Go SDK 相同的 JSON。
@@ -1358,6 +1393,7 @@ class Season {
         'cover_url': coverUrl,
         'episode_count': episodeCount,
         'status': status.value,
+        'duration_seconds': durationSeconds,
       };
 }
 
@@ -1372,6 +1408,8 @@ class Series {
   final String coverExpiresAt;
   final int episodeCount;
   /// Author、Category 和 Words 由分类页的行填充。
+  /// 搜索结果里的合集卡片 Category 为 CategoryAlbum，ID 是合集 id，
+  /// 要用 GetAlbum 打开，不能当作短剧 id。
   final String author;
   final String category;
   final int words;
@@ -1565,6 +1603,8 @@ class SeriesSummary {
   final String coverExpiresAt;
   final int episodeCount;
   /// Author、Category 和 Words 由分类页的行填充。
+  /// 搜索结果里的合集卡片 Category 为 CategoryAlbum，ID 是合集 id，
+  /// 要用 GetAlbum 打开，不能当作短剧 id。
   final String author;
   final String category;
   final int words;
@@ -1968,6 +2008,23 @@ class LandingOptions {
         if (tab != null) 'tab': tab!,
         if (filters != null) 'filters': filters!,
         if (cursor != null) 'cursor': cursor!,
+      };
+}
+
+/// PlaybackOptions 选择播放接口的变体。零值适用于短剧的分集。
+class PlaybackOptions {
+  /// AlbumVideo 表示 episodeID 是 UGC 合集中的一个视频（content_type 1001，
+  /// 即 Album.UGC 为 true 时 Season.SeriesID 的值）。V5 请求改用 "1001" 键，
+  /// 用 "1004" 键会返回 content_gone。
+  final bool? albumVideo;
+
+  const PlaybackOptions({this.albumVideo});
+
+  PlaybackOptions copyWith({bool? albumVideo}) =>
+      PlaybackOptions(albumVideo: albumVideo ?? this.albumVideo);
+
+  Map<String, dynamic> toJson() => {
+        if (albumVideo != null) 'albumVideo': albumVideo!,
       };
 }
 

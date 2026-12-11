@@ -3,6 +3,10 @@
 import Foundation
 
 /// Album 是多季的合集，来自 /novel/player/album_detail/v1/。
+///
+/// UGC 为 true 时，这是用户上传的合集（content_type 1003，搜索结果里标「合集」）：
+/// Seasons 的每一项是一个单集视频（content_type 1001），Index 是它在合集中的集号。
+/// 这些视频用 PlaybackOptions{AlbumVideo: true} 取播放地址。
 public struct Album: Codable, Hashable, Sendable {
     public var id: String
     public var title: String
@@ -11,8 +15,17 @@ public struct Album: Codable, Hashable, Sendable {
     public var coverExpiresAt: String
     public var seasonCount: Int
     public var seasons: [Season]
+    public var ugc: Bool
+    /// Owner 是上传合集的用户名；EpisodeCount 是合集的总集数；
+    /// HotText 是热度文案（"918万热度"）；Subtitles 是标题下方的状态行。
+    /// 这几项只在 UGC 合集中有。
+    public var owner: String
+    public var episodeCount: Int
+    public var hotText: String
+    public var status: SeriesStatus
+    public var subtitles: [String]
 
-    public init(id: String = "", title: String = "", description: String = "", coverUrl: String = "", coverExpiresAt: String = "", seasonCount: Int = 0, seasons: [Season] = []) {
+    public init(id: String = "", title: String = "", description: String = "", coverUrl: String = "", coverExpiresAt: String = "", seasonCount: Int = 0, seasons: [Season] = [], ugc: Bool = false, owner: String = "", episodeCount: Int = 0, hotText: String = "", status: SeriesStatus = SeriesStatus(rawValue: 0), subtitles: [String] = []) {
         self.id = id
         self.title = title
         self.description = description
@@ -20,6 +33,12 @@ public struct Album: Codable, Hashable, Sendable {
         self.coverExpiresAt = coverExpiresAt
         self.seasonCount = seasonCount
         self.seasons = seasons
+        self.ugc = ugc
+        self.owner = owner
+        self.episodeCount = episodeCount
+        self.hotText = hotText
+        self.status = status
+        self.subtitles = subtitles
     }
 
     enum CodingKeys: String, CodingKey {
@@ -30,6 +49,12 @@ public struct Album: Codable, Hashable, Sendable {
         case coverExpiresAt = "cover_expires_at"
         case seasonCount = "season_count"
         case seasons
+        case ugc
+        case owner
+        case episodeCount = "episode_count"
+        case hotText = "hot_text"
+        case status
+        case subtitles
     }
 
     public init(from decoder: Decoder) throws {
@@ -41,6 +66,12 @@ public struct Album: Codable, Hashable, Sendable {
         self.coverExpiresAt = try c.decodeIfPresent(String.self, forKey: .coverExpiresAt) ?? ""
         self.seasonCount = try c.decodeIfPresent(Int.self, forKey: .seasonCount) ?? 0
         self.seasons = try c.decodeIfPresent([Season].self, forKey: .seasons) ?? []
+        self.ugc = try c.decodeIfPresent(Bool.self, forKey: .ugc) ?? false
+        self.owner = try c.decodeIfPresent(String.self, forKey: .owner) ?? ""
+        self.episodeCount = try c.decodeIfPresent(Int.self, forKey: .episodeCount) ?? 0
+        self.hotText = try c.decodeIfPresent(String.self, forKey: .hotText) ?? ""
+        self.status = try c.decodeIfPresent(SeriesStatus.self, forKey: .status) ?? SeriesStatus(rawValue: 0)
+        self.subtitles = try c.decodeIfPresent([String].self, forKey: .subtitles) ?? []
     }
 }
 
@@ -1261,14 +1292,17 @@ public struct Season: Codable, Hashable, Sendable {
     public var coverUrl: String
     public var episodeCount: Int
     public var status: SeriesStatus
+    /// DurationSeconds 是视频时长（秒），只在 UGC 合集中有。
+    public var durationSeconds: Int
 
-    public init(seriesId: String = "", title: String = "", index: Int = 0, coverUrl: String = "", episodeCount: Int = 0, status: SeriesStatus = SeriesStatus(rawValue: 0)) {
+    public init(seriesId: String = "", title: String = "", index: Int = 0, coverUrl: String = "", episodeCount: Int = 0, status: SeriesStatus = SeriesStatus(rawValue: 0), durationSeconds: Int = 0) {
         self.seriesId = seriesId
         self.title = title
         self.index = index
         self.coverUrl = coverUrl
         self.episodeCount = episodeCount
         self.status = status
+        self.durationSeconds = durationSeconds
     }
 
     enum CodingKeys: String, CodingKey {
@@ -1278,6 +1312,7 @@ public struct Season: Codable, Hashable, Sendable {
         case coverUrl = "cover_url"
         case episodeCount = "episode_count"
         case status
+        case durationSeconds = "duration_seconds"
     }
 
     public init(from decoder: Decoder) throws {
@@ -1288,6 +1323,7 @@ public struct Season: Codable, Hashable, Sendable {
         self.coverUrl = try c.decodeIfPresent(String.self, forKey: .coverUrl) ?? ""
         self.episodeCount = try c.decodeIfPresent(Int.self, forKey: .episodeCount) ?? 0
         self.status = try c.decodeIfPresent(SeriesStatus.self, forKey: .status) ?? SeriesStatus(rawValue: 0)
+        self.durationSeconds = try c.decodeIfPresent(Int.self, forKey: .durationSeconds) ?? 0
     }
 }
 
@@ -1302,6 +1338,8 @@ public struct Series: Codable, Hashable, Sendable {
     public var coverExpiresAt: String
     public var episodeCount: Int
     /// Author、Category 和 Words 由分类页的行填充。
+    /// 搜索结果里的合集卡片 Category 为 CategoryAlbum，ID 是合集 id，
+    /// 要用 GetAlbum 打开，不能当作短剧 id。
     public var author: String
     public var category: String
     public var words: Int
@@ -1486,6 +1524,8 @@ public struct SeriesSummary: Codable, Hashable, Sendable {
     public var coverExpiresAt: String
     public var episodeCount: Int
     /// Author、Category 和 Words 由分类页的行填充。
+    /// 搜索结果里的合集卡片 Category 为 CategoryAlbum，ID 是合集 id，
+    /// 要用 GetAlbum 打开，不能当作短剧 id。
     public var author: String
     public var category: String
     public var words: Int
@@ -1857,6 +1897,18 @@ public struct LandingOptions: Encodable, Hashable, Sendable {
         self.tab = tab
         self.filters = filters
         self.cursor = cursor
+    }
+}
+
+/// PlaybackOptions 选择播放接口的变体。零值适用于短剧的分集。
+public struct PlaybackOptions: Encodable, Hashable, Sendable {
+    /// AlbumVideo 表示 episodeID 是 UGC 合集中的一个视频（content_type 1001，
+    /// 即 Album.UGC 为 true 时 Season.SeriesID 的值）。V5 请求改用 "1001" 键，
+    /// 用 "1004" 键会返回 content_gone。
+    public var albumVideo: Bool?
+
+    public init(albumVideo: Bool? = nil) {
+        self.albumVideo = albumVideo
     }
 }
 

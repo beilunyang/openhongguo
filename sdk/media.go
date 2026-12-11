@@ -12,20 +12,29 @@ import (
 	"github.com/beilunyang/openhongguo/sdk/model"
 )
 
-// PlaybackOptions 预留给码流规格或接口的选择。
-type PlaybackOptions struct{}
+// PlaybackOptions 选择播放接口的变体。零值适用于短剧的分集。
+type PlaybackOptions struct {
+	// AlbumVideo 表示 episodeID 是 UGC 合集中的一个视频（content_type 1001，
+	// 即 Album.UGC 为 true 时 Season.SeriesID 的值）。V5 请求改用 "1001" 键，
+	// 用 "1004" 键会返回 content_gone。
+	AlbumVideo bool
+}
 
 // ResolvePlayback 加载一集的各清晰度地址、编码和码率。
 // 优先使用 V5 手机端协议，空响应或接口不支持时兼容旧播放接口。
 // 受保护的模型与 ErrDRMProtected 一起返回，可继续交给 ContentKey。
-func (c *Client) ResolvePlayback(ctx context.Context, episodeID string, _ PlaybackOptions) (*model.Playback, error) {
+func (c *Client) ResolvePlayback(ctx context.Context, episodeID string, opts PlaybackOptions) (*model.Playback, error) {
 	if !validID(episodeID) {
 		return nil, fmt.Errorf("invalid episode ID")
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	body, err := protocol.PlaybackV5Body(episodeID)
+	videoType := protocol.PlaybackVideoTypeSeries
+	if opts.AlbumVideo {
+		videoType = protocol.PlaybackVideoTypePUGC
+	}
+	body, err := protocol.PlaybackV5BodyFor(episodeID, videoType)
 	if err != nil {
 		return nil, err
 	}

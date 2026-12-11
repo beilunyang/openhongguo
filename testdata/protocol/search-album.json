@@ -1,0 +1,45 @@
+{
+  "code": 0,
+  "message": "SUCCESS",
+  "search_tabs": [
+    {
+      "tab_type": 11,
+      "title": "短剧",
+      "has_more": false,
+      "data": [
+        {
+          "video_data": [
+            {
+              "series_id": "7100000000000301",
+              "title": "《Fixture Wasteland》",
+              "content_type": 1003,
+              "video_detail": {},
+              "album_info": {
+                "album_id": 7100000000000301,
+                "album_id_str": "7100000000000301",
+                "title": "《Fixture Wasteland》",
+                "intro": "A public album synopsis.",
+                "cover": "https://p3.invalid/album.heic",
+                "episode_cnt": 3
+              }
+            }
+          ]
+        },
+        {
+          "video_data": [
+            {
+              "series_id": "7100000000000101",
+              "title": "Fixture Lantern Court",
+              "content_type": 1004,
+              "video_detail": {
+                "series_title": "Fixture Lantern Court",
+                "series_intro": "A public synopsis.",
+                "episode_cnt": 2
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

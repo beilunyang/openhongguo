@@ -10,6 +10,7 @@ import type {
   DiscoverOptions,
   Episode,
   EpisodeOptions,
+  PlaybackOptions,
   FilterRow,
   HotSearch,
   LandingOptions,
@@ -287,8 +288,8 @@ export class Client {
     return this.#invoke('categoryLanding', categoryId, options);
   }
   /** 一集的播放模型；加密剧集同时给出内容密钥。 */
-  resolvePlayback(episodeId: string): Promise<PlaybackResult> {
-    return this.#invoke('resolvePlayback', episodeId);
+  resolvePlayback(episodeId: string, options: PlaybackOptions = {}): Promise<PlaybackResult> {
+    return this.#invoke('resolvePlayback', episodeId, options);
   }
   /** 丢弃当前匿名设备，下次请求时重新注册。 */
   async resetDevice(): Promise<void> {
