@@ -32,7 +32,7 @@ func xGorgon(query string, body []byte, hasBody bool, khronos, random uint32) st
 
 // xGorgonFlags builds x-gorgon. flags is x-medusa's message field 10: its
 // first two bytes key the cipher and are sent as bytes 4 and 5 (08 00 under
-// the emulator, 04 05 on a device; v04.06.04 used 40 01).
+// the emulator, 00 00 on a clean device; v04.06.04 used 40 01).
 func xGorgonFlags(query string, body []byte, hasBody bool, khronos, random uint32, flags []byte) string {
 	queryMD5 := md5Raw([]byte(query))
 	bodyMD5 := [16]byte{}
