@@ -187,6 +187,17 @@ func TestParseSearchAcceptsSingleVideoObject(t *testing.T) {
 	}
 }
 
+func TestParseSearchSeriesCardKeepsCover(t *testing.T) {
+	raw := []byte(`{"code":0,"search_tabs":[{"tab_type":11,"data":[{"video_data":{"series_id":"7100000000000101","video_detail":{"series_title":"Fixture Lantern Court","series_cover":"https://example.com/cover.jpg","episode_cnt":2}}}]}]}`)
+	page, err := ParseSearchTab(raw, 11)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Items) != 1 || page.Items[0].CoverURL != "https://example.com/cover.jpg" {
+		t.Fatalf("page = %+v", page.Items)
+	}
+}
+
 func TestParseSearchVideoTabUsesDetailListTitle(t *testing.T) {
 	raw := []byte(`{"code":0,"search_tabs":[{"tab_type":30,"data":[{"video_data":{"series_id":"7100000000000199","title":"promo line","video_detail":{"video_list":[{"title":"promo line"}],"video_detail_list":[{"series_id":"7100000000000108","series_title":"Fixture Clip","episode_cnt":3}]}}}]}]}`)
 	page, err := ParseSearchTab(raw, 30)
