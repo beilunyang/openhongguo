@@ -14,6 +14,12 @@
 [![Docker pulls](https://img.shields.io/docker/pulls/beilunyang/openhongguo-signer?label=docker%20pulls)](https://hub.docker.com/r/beilunyang/openhongguo-signer)
 [![CLI downloads](https://img.shields.io/github/downloads/beilunyang/openhongguo/total?label=CLI%20downloads)](https://github.com/beilunyang/openhongguo/releases)
 
+<p align="center">
+  <a href="https://frogrouter.com/"><img src="docs/images/frogrouter.svg" width="64" alt="FrogRouter" /></a>
+  <br />
+  感谢 <a href="https://frogrouter.com/">FrogRouter</a> 提供无审核破甲大模型支持
+</p>
+
 openhongguo 是红果短剧（Hongguo）的非官方 SDK，提供 Go、Node.js、Android、iOS、React Native 和 Flutter 版本。SDK 可以浏览短剧目录、搜索短剧、读取短剧和分集的详情与弹幕，并取得分集的播放地址和内容密钥。
 
 SDK 用匿名设备发送所有请求，不需要登录。Go 以外的 SDK 都由 Go SDK 编译而成，所以各语言的行为相同。
