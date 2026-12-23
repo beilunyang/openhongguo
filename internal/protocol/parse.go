@@ -106,6 +106,17 @@ func (f *flexInt64) UnmarshalJSON(b []byte) error {
 type catalogVideo struct {
 	SeriesID    flexString `json:"series_id"`
 	Title       string     `json:"title"`
+	ContentType int        `json:"content_type"`
+	// AlbumInfo 只在合集卡片（content_type 1003）上有，这类卡片的
+	// video_detail 是空的，合集 id 和集数都在这里。
+	AlbumInfo *struct {
+		ID           flexString `json:"album_id_str"`
+		Numeric      flexString `json:"album_id"`
+		Title        string     `json:"title"`
+		Intro        string     `json:"intro"`
+		Cover        string     `json:"cover"`
+		EpisodeCount int        `json:"episode_cnt"`
+	} `json:"album_info"`
 	VideoDetail struct {
 		Title        string            `json:"series_title"`
 		Intro        string            `json:"series_intro"`
@@ -450,6 +461,17 @@ func ParseSearchTab(raw []byte, tabType int) (*CatalogPage, error) {
 				// Series cards carry video_detail.series_title. Query and
 				// discussion cells reuse title without that field.
 				// The 视频 tab nests the series title under video_detail_list.
+				if a := v.AlbumInfo; a != nil && v.ContentType == int(model.ContentAlbum) {
+					aid := firstNonEmpty(a.ID.String(), a.Numeric.String())
+					atitle := strings.TrimSpace(a.Title)
+					if aid != "" && atitle != "" {
+						page.Items = append(page.Items, model.SeriesSummary{
+							ID: aid, Title: atitle, Description: a.Intro, CoverURL: a.Cover,
+							EpisodeCount: a.EpisodeCount, Category: model.CategoryAlbum,
+						})
+					}
+					continue
+				}
 				title := strings.TrimSpace(v.VideoDetail.Title)
 				id := v.SeriesID.String()
 				if id != "" && title != "" {
@@ -1017,16 +1039,33 @@ func (it playbackItem) protection() (bool, string) {
 		// A non-object marker such as "protected" still marks the stream.
 		return true, method
 	}
-	if it.GearDESKey != "" || it.SpadeA != "" || it.Kid != "" || method != "" {
+	// gear_des_key is a format descriptor ("0:MP4|1:encrypt|2:h265_hvc1|4:720p|...").
+	// Clear representations carry it and check_info too, so those two only mark
+	// protection when the descriptor does not say 1:normal.
+	clear := gearSaysClear(it.GearDESKey)
+	if (it.GearDESKey != "" && !clear) || it.SpadeA != "" || it.Kid != "" || method != "" {
 		return true, method
 	}
 	if jsonTruthy(it.Encrypt) {
 		return true, method
 	}
-	if len(nonEmptyJSON(it.CheckInfo)) > 0 {
+	if !clear && len(nonEmptyJSON(it.CheckInfo)) > 0 {
 		return true, method
 	}
 	return false, method
+}
+
+// gearSaysClear reports whether a gear_des_key names its representation
+// unencrypted: field 1 is "normal" (an encrypted one says "encrypt"). Seen on
+// UGC album videos and on single clear episodes of otherwise encrypted series
+// (2026-12-11).
+func gearSaysClear(key string) bool {
+	for _, part := range strings.Split(key, "|") {
+		if v, ok := strings.CutPrefix(part, "1:"); ok {
+			return v == "normal"
+		}
+	}
+	return false
 }
 
 // playbackItems accepts video_list as an array or as an object keyed by
@@ -1208,6 +1247,20 @@ func ParseAlbum(raw []byte, albumID string) (*model.Album, error) {
 		SeasonNm flexInt         `json:"season_cnt"`
 		List     json.RawMessage `json:"video_list"`
 		Series   json.RawMessage `json:"series_list"`
+		// UGC 合集不用 album_ 前缀，分集在 video_detail_list 中。
+		UGCTitle string          `json:"title"`
+		UGCCover string          `json:"cover"`
+		UGCIntro string          `json:"intro"`
+		Details  json.RawMessage `json:"video_detail_list"`
+		Episodes int             `json:"episode_cnt"`
+		Status   int             `json:"series_status"`
+		HotText  string          `json:"hot_score_text"`
+		Subs     []string        `json:"sub_title_list"`
+		Owner    struct {
+			Base struct {
+				Name string `json:"user_name"`
+			} `json:"base_info"`
+		} `json:"ugc_user_info"`
 	}
 	if err := json.Unmarshal(body, &album); err != nil {
 		return nil, fmt.Errorf("album model is not JSON: %w", err)
@@ -1219,13 +1272,27 @@ func ParseAlbum(raw []byte, albumID string) (*model.Album, error) {
 	if id == "" {
 		id = albumID
 	}
+	cover := firstNonEmpty(album.Cover, album.UGCCover)
 	out := &model.Album{
-		ID: id, Title: album.Title, Description: album.Intro, CoverURL: album.Cover,
-		CoverExpiresAt: URLLifetime(album.Cover), SeasonCount: int(album.SeasonNm),
+		ID: id, Title: firstNonEmpty(album.Title, album.UGCTitle), Description: firstNonEmpty(album.Intro, album.UGCIntro),
+		CoverURL: cover, CoverExpiresAt: URLLifetime(cover), SeasonCount: int(album.SeasonNm),
+	}
+	absent := func(raw json.RawMessage) bool {
+		b := bytes.TrimSpace(raw)
+		return len(b) == 0 || string(b) == "null"
 	}
 	entries := album.Series
-	if len(bytes.TrimSpace(entries)) == 0 || string(bytes.TrimSpace(entries)) == "null" {
+	if absent(entries) {
 		entries = album.List
+	}
+	if absent(entries) && !absent(album.Details) {
+		entries = album.Details
+		out.UGC = true
+		out.Owner = strings.TrimSpace(album.Owner.Base.Name)
+		out.EpisodeCount = album.Episodes
+		out.HotText = album.HotText
+		out.Status = model.SeriesStatus(album.Status)
+		out.Subtitles = album.Subs
 	}
 	var rows []struct {
 		ID     flexString `json:"series_id_str"`
@@ -1235,22 +1302,28 @@ func ParseAlbum(raw []byte, albumID string) (*model.Album, error) {
 		Cover  string     `json:"series_cover"`
 		Count  int        `json:"episode_cnt"`
 		Status int        `json:"series_status"`
+		Dur    int        `json:"duration"`
 	}
-	if len(bytes.TrimSpace(entries)) > 0 && string(bytes.TrimSpace(entries)) != "null" {
+	if !absent(entries) {
 		if err := json.Unmarshal(entries, &rows); err != nil {
 			return nil, fmt.Errorf("album season list is invalid: %w", err)
 		}
 	}
 	seasons := make([]model.Season, 0, len(rows))
-	for _, r := range rows {
+	for i, r := range rows {
 		sid := r.ID.String()
 		if sid == "" {
 			sid = r.Num.String()
 		}
-		seasons = append(seasons, model.Season{
+		season := model.Season{
 			SeriesID: sid, Title: r.Title, Index: r.Index,
 			CoverURL: r.Cover, EpisodeCount: r.Count, Status: model.SeriesStatus(r.Status),
-		})
+		}
+		if out.UGC {
+			// UGC 合集的每一行是一集，没有 season_index，按列出的顺序编号。
+			season.Index, season.EpisodeCount, season.DurationSeconds = i+1, 1, r.Dur
+		}
+		seasons = append(seasons, season)
 	}
 	out.Seasons = seasons
 	if out.SeasonCount == 0 {

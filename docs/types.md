@@ -14,6 +14,8 @@
 
 Album 是多季的合集，来自 /novel/player/album_detail/v1/。
 
+UGC 为 true 时，这是用户上传的合集（content_type 1003，搜索结果里标「合集」）：Seasons 的每一项是一个单集视频（content_type 1001），Index 是它在合集中的集号。这些视频用 PlaybackOptions{AlbumVideo: true} 取播放地址。
+
 | 字段 | 驼峰 | 类型 | 说明 |
 |---|---|---|---|
 | `id` | `id` | string |  |
@@ -23,6 +25,12 @@ Album 是多季的合集，来自 /novel/player/album_detail/v1/。
 | `cover_expires_at` | `coverExpiresAt` | 时间（RFC 3339 字符串） |  |
 | `season_count` | `seasonCount` | int |  |
 | `seasons` | `seasons` | [Season](#season) 列表 |  |
+| `ugc` | `ugc` | bool |  |
+| `owner` | `owner` | string | Owner 是上传合集的用户名；EpisodeCount 是合集的总集数；HotText 是热度文案（"918万热度"）；Subtitles 是标题下方的状态行。这几项只在 UGC 合集中有。 |
+| `episode_count` | `episodeCount` | int |  |
+| `hot_text` | `hotText` | string |  |
+| `status` | `status` | [SeriesStatus](#seriesstatus) |  |
+| `subtitles` | `subtitles` | string 列表 |  |
 
 ### CategoryPage
 
@@ -467,6 +475,7 @@ Season 是合集（多季合集）中的一项。
 | `cover_url` | `coverUrl` | string |  |
 | `episode_count` | `episodeCount` | int |  |
 | `status` | `status` | [SeriesStatus](#seriesstatus) |  |
+| `duration_seconds` | `durationSeconds` | int | DurationSeconds 是视频时长（秒），只在 UGC 合集中有。 |
 
 ### Series
 
@@ -531,7 +540,7 @@ SeriesSummary 是公开目录中的一行。ID 和标题是稳定字段。
 | `cover_url` | `coverUrl` | string |  |
 | `cover_expires_at` | `coverExpiresAt` | 时间（RFC 3339 字符串） | CoverExpiresAt 是 CoverURL 的签名过期时间（x-expires）；过期后要从 API 重新获取封面。 |
 | `episode_count` | `episodeCount` | int |  |
-| `author` | `author` | string | Author、Category 和 Words 由分类页的行填充。 |
+| `author` | `author` | string | Author、Category 和 Words 由分类页的行填充。搜索结果里的合集卡片 Category 为 CategoryAlbum，ID 是合集 id，要用 GetAlbum 打开，不能当作短剧 id。 |
 | `category` | `category` | string |  |
 | `words` | `words` | int64 |  |
 
@@ -673,6 +682,14 @@ Tab 是 Categories 给出的 tab 值：8（全部，默认）、1（男生）或
 | `tab` | string |  |
 | `filters` | string 到 string 的映射 |  |
 | `cursor` | string |  |
+
+### PlaybackOptions
+
+PlaybackOptions 选择播放接口的变体。零值适用于短剧的分集。
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `albumVideo` | bool | AlbumVideo 表示 episodeID 是 UGC 合集中的一个视频（content_type 1001，即 Album.UGC 为 true 时 Season.SeriesID 的值）。V5 请求改用 "1001" 键，用 "1004" 键会返回 content_gone。 |
 
 ### NewReleaseQuery
 

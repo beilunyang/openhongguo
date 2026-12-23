@@ -1,0 +1,55 @@
+{
+  "code": 0,
+  "message": "success",
+  "data": {
+    "album_data": {
+      "album_id": 7100000000000301,
+      "album_id_str": "7100000000000301",
+      "title": "《Fixture Wasteland》",
+      "intro": "A public album synopsis.",
+      "cover": "https://p3.invalid/album.heic?x-expires=1893456000",
+      "episode_cnt": 3,
+      "series_status": 0,
+      "hot_score_text": "918万热度",
+      "sub_title_list": [
+        "更新至3集"
+      ],
+      "ugc_user_info": {
+        "user_id": "7100000000000401",
+        "base_info": {
+          "user_id": "7100000000000401",
+          "user_name": "Fixture Uploader"
+        }
+      },
+      "video_detail_list": [
+        {
+          "content_type": 1001,
+          "duration": 146,
+          "series_id": 7100000000000311,
+          "series_id_str": "7100000000000311",
+          "series_title": "第一集丨《Fixture Wasteland》",
+          "series_cover": "https://p3.invalid/v1.heic",
+          "status": 0
+        },
+        {
+          "content_type": 1001,
+          "duration": 117,
+          "series_id": 7100000000000312,
+          "series_id_str": "7100000000000312",
+          "series_title": "第二集丨《Fixture Wasteland》",
+          "series_cover": "https://p3.invalid/v2.heic",
+          "status": 0
+        },
+        {
+          "content_type": 1001,
+          "duration": 131,
+          "series_id": 7100000000000313,
+          "series_id_str": "7100000000000313",
+          "series_title": "第三集丨《Fixture Wasteland》",
+          "series_cover": "https://p3.invalid/v3.heic",
+          "status": 0
+        }
+      ]
+    }
+  }
+}

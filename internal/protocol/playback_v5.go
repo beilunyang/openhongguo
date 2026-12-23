@@ -73,13 +73,26 @@ func PlaybackV5Pairs(id SearchIdentity) [][2]string {
 // 都换成 bytevc2（2026-11-18 实测），App 自带解码器，ffmpeg 和 mpv 都解不了；
 // 1 下发的全是 bytevc1。
 func PlaybackV5Body(episodeID string) ([]byte, error) {
+	return PlaybackV5BodyFor(episodeID, PlaybackVideoTypeSeries)
+}
+
+// mixed_video_id_map 的键是视频的 content_type。短剧的分集用 "1004"；
+// UGC 合集中的单集是 PUGC 视频，只认 "1001"，用 "1004" 会返回
+// 101000 content_gone（2026-12-11 实测）。
+const (
+	PlaybackVideoTypeSeries = "1004"
+	PlaybackVideoTypePUGC   = "1001"
+)
+
+// PlaybackV5BodyFor 与 PlaybackV5Body 相同，videoType 是 mixed_video_id_map 的键。
+func PlaybackV5BodyFor(episodeID, videoType string) ([]byte, error) {
 	body, err := jsonMarshal(map[string]any{
 		"biz_param": map[string]any{
 			"detail_page_version": 0, "device_level": 1, "disable_digg_stat": false,
 			"disable_video_relate_book": false, "need_all_video_definition": true,
 			"need_mp4_align": false, "use_os_player": false, "use_server_dns": false, "video_platform": 1024,
 		},
-		"mixed_video_id_map": map[string][]string{"1004": {episodeID}},
+		"mixed_video_id_map": map[string][]string{videoType: {episodeID}},
 		"dr_scene":           "player",
 	})
 	if err != nil {

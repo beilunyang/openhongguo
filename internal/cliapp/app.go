@@ -215,8 +215,8 @@ const helpText = `ohg — anonymous short-drama catalog and playback
                           [--player auto|mpv|ffplay|vlc|open|xdg-open] [--url] [--json]
                           [--download PATH] [--key HEX] [--preview SECONDS] [--no-decrypt]
   ohg continue [play flags]
-  ohg download <series-id|title> [--pick] [--episodes 1-10,12] [--dir PATH]
-                          [--jobs N] [--quality Q]
+  ohg download <series-id|title|album-id --album> [--pick] [--episodes 1-10,12]
+                          [--dir PATH] [--jobs N] [--quality Q]
   ohg danmaku <series-id|title> [--pick] [--episode N] [--json]
   ohg history [--json]
   ohg history clear
@@ -247,6 +247,8 @@ watched to the end; continue resumes the most recent series.
 download saves every listed episode (default: all) as 第NNN集.mp4 under
 --dir (default: the series title), --jobs at a time (default 3). Episodes
 already saved are skipped, so an interrupted download can be run again.
+A user-uploaded album (合集, marked album in search) is saved the same way,
+one file per video in album order: give its title, or its ID with --album.
 
 danmaku prints the 弹幕 of one episode (default: the first) as play time and
 text. The service serves a selection of them, which differs between devices.`

@@ -347,49 +347,69 @@ func playFromTempFile(ctx context.Context, d Dependencies, stream model.Stream, 
 
 // resolveSeries turns a series ID or a title into a series ID. A title is
 // searched: an exact title match wins, then the first result; with pick the
-// viewer chooses. The title is returned when the search found it.
+// viewer chooses. The title is returned when the search found it. Albums in
+// the search results are skipped.
 func resolveSeries(ctx context.Context, d Dependencies, arg string, pick bool) (id, title string, err error) {
+	choice, err := resolveTarget(ctx, d, arg, pick, false)
+	return choice.ID, choice.Title, err
+}
+
+// resolveTarget is resolveSeries that, with albums, also accepts an album
+// card from the search results (Category model.CategoryAlbum).
+func resolveTarget(ctx context.Context, d Dependencies, arg string, pick, albums bool) (model.SeriesSummary, error) {
 	if isNumeric(arg) {
 		if pick {
-			return "", "", usage("--pick needs a title, not a series ID")
+			return model.SeriesSummary{}, usage("--pick needs a title, not a series ID")
 		}
 		id, err := validateID(arg)
-		return id, "", err
+		return model.SeriesSummary{ID: id}, err
 	}
 	if strings.Contains(arg, "://") {
 		_, err := validateID(arg)
-		return "", "", err
+		return model.SeriesSummary{}, err
 	}
 	query := strings.TrimSpace(arg)
 	if query == "" {
-		return "", "", usage("missing series ID or title")
+		return model.SeriesSummary{}, usage("missing series ID or title")
 	}
 	page, err := d.Service.Search(ctx, query, sdk.SearchOptions{PageSize: 10})
 	if err != nil {
-		return "", "", usageFrom(err)
+		return model.SeriesSummary{}, usageFrom(err)
 	}
-	if len(page.Items) == 0 {
-		return "", "", fmt.Errorf("no series matches %q", query)
+	items := page.Items
+	if !albums {
+		items = make([]model.SeriesSummary, 0, len(page.Items))
+		for _, s := range page.Items {
+			if s.Category != model.CategoryAlbum {
+				items = append(items, s)
+			}
+		}
 	}
-	choice := page.Items[0]
+	if len(items) == 0 {
+		return model.SeriesSummary{}, fmt.Errorf("no series matches %q", query)
+	}
+	choice := items[0]
 	if pick {
-		choice, err = pickSeries(d, page.Items)
+		choice, err = pickSeries(d, items)
 		if err != nil {
-			return "", "", err
+			return model.SeriesSummary{}, err
 		}
 	} else {
-		for _, s := range page.Items {
+		for _, s := range items {
 			if s.Title == query {
 				choice = s
 				break
 			}
 		}
-		fmt.Fprintf(d.Stderr, "ohg: %s (%s, %d episodes)\n", choice.Title, choice.ID, choice.EpisodeCount)
+		kind := ""
+		if choice.Category == model.CategoryAlbum {
+			kind = "album, "
+		}
+		fmt.Fprintf(d.Stderr, "ohg: %s (%s%s, %d episodes)\n", choice.Title, kind, choice.ID, choice.EpisodeCount)
 	}
-	return choice.ID, choice.Title, nil
+	return choice, nil
 }
 
-// pickSeries lists items on stderr and reads the chosen number from stdin.
 func pickSeries(d Dependencies, items []model.SeriesSummary) (model.SeriesSummary, error) {
 	for i, s := range items {
 		fmt.Fprintf(d.Stderr, "%2d) %s (%d episodes)\n", i+1, s.Title, s.EpisodeCount)

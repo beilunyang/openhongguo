@@ -30,23 +30,55 @@ func cmdDownload(ctx context.Context, args []string, d Dependencies) error {
 	if len(f.rest) != 1 {
 		return usage("download needs one series ID or title")
 	}
-	id, title, err := resolveSeries(ctx, d, f.rest[0], f.pick)
-	if err != nil {
-		return err
-	}
-	if series, err := d.Service.GetSeries(ctx, id); err == nil {
-		if err := requireVideo(series); err != nil {
+	var (
+		id, title string
+		episodes  []model.Episode
+		opts      sdk.PlaybackOptions
+	)
+	if f.album {
+		if f.pick || !isNumeric(f.rest[0]) {
+			return usage("--album needs an album ID")
+		}
+		if id, err = validateID(f.rest[0]); err != nil {
 			return err
 		}
-		if title == "" {
-			title = series.Title
+	} else {
+		choice, err := resolveTarget(ctx, d, f.rest[0], f.pick, true)
+		if err != nil {
+			return err
 		}
+		id, title = choice.ID, choice.Title
+		f.album = choice.Category == model.CategoryAlbum
 	}
-	page, err := d.Service.ListEpisodes(ctx, id, sdk.EpisodeOptions{})
-	if err != nil {
-		return err
+	if f.album {
+		album, err := d.Service.GetAlbum(ctx, id, sdk.AlbumOptions{})
+		if err != nil {
+			return err
+		}
+		if !album.UGC {
+			return usage("album %s is a multi-season album; download each season by its series ID", id)
+		}
+		if title == "" {
+			title = album.Title
+		}
+		episodes = albumEpisodes(album)
+		opts.AlbumVideo = true
+	} else {
+		if series, err := d.Service.GetSeries(ctx, id); err == nil {
+			if err := requireVideo(series); err != nil {
+				return err
+			}
+			if title == "" {
+				title = series.Title
+			}
+		}
+		page, err := d.Service.ListEpisodes(ctx, id, sdk.EpisodeOptions{})
+		if err != nil {
+			return err
+		}
+		episodes = page.Items
 	}
-	numbers, err := parseEpisodeRange(f.episodes, len(page.Items))
+	numbers, err := parseEpisodeRange(f.episodes, len(episodes))
 	if err != nil {
 		return err
 	}
@@ -60,7 +92,7 @@ func cmdDownload(ctx context.Context, args []string, d Dependencies) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	width := len(strconv.Itoa(len(page.Items)))
+	width := len(strconv.Itoa(len(episodes)))
 	if width < 3 {
 		width = 3
 	}
@@ -77,7 +109,7 @@ func cmdDownload(ctx context.Context, args []string, d Dependencies) error {
 			defer wg.Done()
 			for episode := range jobs {
 				path := filepath.Join(dir, fmt.Sprintf("第%0*d集.mp4", width, episode.Number))
-				written, skipped, err := downloadEpisode(ctx, d, episode, path, f.quality)
+				written, skipped, err := downloadEpisode(ctx, d, episode, path, f.quality, opts)
 				mu.Lock()
 				switch {
 				case err != nil:
@@ -96,7 +128,7 @@ func cmdDownload(ctx context.Context, args []string, d Dependencies) error {
 	}
 feed:
 	for _, n := range numbers {
-		episode, ok := findEpisode(page.Items, n)
+		episode, ok := findEpisode(episodes, n)
 		if !ok {
 			continue
 		}
@@ -119,11 +151,11 @@ feed:
 
 // downloadEpisode saves one episode to path through a .part file, so path
 // only ever holds a complete episode. An existing path is skipped.
-func downloadEpisode(ctx context.Context, d Dependencies, episode model.Episode, path, quality string) (written int64, skipped bool, err error) {
+func downloadEpisode(ctx context.Context, d Dependencies, episode model.Episode, path, quality string, opts sdk.PlaybackOptions) (written int64, skipped bool, err error) {
 	if _, err := os.Stat(path); err == nil {
 		return 0, true, nil
 	}
-	pb, err := d.Service.ResolvePlayback(ctx, episode.ID, sdk.PlaybackOptions{})
+	pb, err := d.Service.ResolvePlayback(ctx, episode.ID, opts)
 	if err != nil && !(errors.Is(err, sdk.ErrDRMProtected) && pb != nil) {
 		return 0, false, err
 	}
@@ -153,6 +185,18 @@ func downloadEpisode(ctx context.Context, d Dependencies, episode model.Episode,
 		return 0, false, err
 	}
 	return written, false, nil
+}
+
+// albumEpisodes lists the videos of a UGC album as episodes: each video is one
+// episode, numbered by its place in the album.
+func albumEpisodes(album *model.Album) []model.Episode {
+	episodes := make([]model.Episode, 0, len(album.Seasons))
+	for _, s := range album.Seasons {
+		episodes = append(episodes, model.Episode{
+			ID: s.SeriesID, SeriesID: album.ID, Number: s.Index, Title: s.Title, Playable: true,
+		})
+	}
+	return episodes
 }
 
 // parseEpisodeRange reads "1-10,12" into sorted, distinct episode numbers.

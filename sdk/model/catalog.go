@@ -255,10 +255,15 @@ type SeriesSummary struct {
 	CoverExpiresAt time.Time `json:"cover_expires_at,omitempty"`
 	EpisodeCount   int       `json:"episode_count,omitempty"`
 	// Author、Category 和 Words 由分类页的行填充。
+	// 搜索结果里的合集卡片 Category 为 CategoryAlbum，ID 是合集 id，
+	// 要用 GetAlbum 打开，不能当作短剧 id。
 	Author   string `json:"author,omitempty"`
 	Category string `json:"category,omitempty"`
 	Words    int64  `json:"words,omitempty"`
 }
+
+// CategoryAlbum 是搜索结果中合集卡片的 SeriesSummary.Category。
+const CategoryAlbum = "album"
 
 // Series 是一部短剧的详情视图。
 type Series struct {
@@ -375,9 +380,15 @@ type Season struct {
 	CoverURL     string       `json:"cover_url,omitempty"`
 	EpisodeCount int          `json:"episode_count,omitempty"`
 	Status       SeriesStatus `json:"status,omitempty"`
+	// DurationSeconds 是视频时长（秒），只在 UGC 合集中有。
+	DurationSeconds int `json:"duration_seconds,omitempty"`
 }
 
 // Album 是多季的合集，来自 /novel/player/album_detail/v1/。
+//
+// UGC 为 true 时，这是用户上传的合集（content_type 1003，搜索结果里标「合集」）：
+// Seasons 的每一项是一个单集视频（content_type 1001），Index 是它在合集中的集号。
+// 这些视频用 PlaybackOptions{AlbumVideo: true} 取播放地址。
 type Album struct {
 	ID             string    `json:"id"`
 	Title          string    `json:"title,omitempty"`
@@ -386,6 +397,15 @@ type Album struct {
 	CoverExpiresAt time.Time `json:"cover_expires_at,omitempty"`
 	SeasonCount    int       `json:"season_count,omitempty"`
 	Seasons        []Season  `json:"seasons,omitempty"`
+	UGC            bool      `json:"ugc,omitempty"`
+	// Owner 是上传合集的用户名；EpisodeCount 是合集的总集数；
+	// HotText 是热度文案（"918万热度"）；Subtitles 是标题下方的状态行。
+	// 这几项只在 UGC 合集中有。
+	Owner        string       `json:"owner,omitempty"`
+	EpisodeCount int          `json:"episode_count,omitempty"`
+	HotText      string       `json:"hot_text,omitempty"`
+	Status       SeriesStatus `json:"status,omitempty"`
+	Subtitles    []string     `json:"subtitles,omitempty"`
 }
 
 // Suggestion 是一条搜索建议。Text 是搜索框显示的文本；

@@ -8,6 +8,7 @@ import type {
   DiscoverOptions,
   Episode,
   EpisodeOptions,
+  PlaybackOptions,
   FilterRow,
   HotSearch,
   LandingOptions,
@@ -198,7 +199,7 @@ export declare class Client {
   /** 书籍分类下的列表。 */
   categoryLanding(categoryId: string, options?: LandingOptions): Promise<CategoryPage>;
   /** 一集的播放模型；加密剧集同时给出内容密钥。 */
-  resolvePlayback(episodeId: string): Promise<PlaybackResult>;
+  resolvePlayback(episodeId: string, options?: PlaybackOptions): Promise<PlaybackResult>;
   /** 丢弃当前匿名设备，下次请求时重新注册。 */
   resetDevice(): Promise<void>;
   /** 沿着游标逐部返回书城频道的剧，去掉跨页重复。 */

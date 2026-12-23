@@ -180,8 +180,13 @@ var methods = map[string]method{
 		}
 		return c.CategoryLanding(ctx, id, o)
 	},
-	"resolvePlayback": oneString(func(ctx context.Context, c *sdk.Client, id string) (any, error) {
-		pb, err := c.ResolvePlayback(ctx, id, sdk.PlaybackOptions{})
+	"resolvePlayback": func(ctx context.Context, c *sdk.Client, a []json.RawMessage) (any, error) {
+		var id string
+		var o sdk.PlaybackOptions
+		if err := args2(a, &id, &o); err != nil {
+			return nil, err
+		}
+		pb, err := c.ResolvePlayback(ctx, id, o)
 		if errors.Is(err, sdk.ErrDRMProtected) && pb != nil {
 			key, kerr := sdk.ContentKey(pb)
 			if kerr != nil {
@@ -193,7 +198,7 @@ var methods = map[string]method{
 			return nil, err
 		}
 		return playbackResult{Playback: pb}, nil
-	}),
+	},
 	"resetDevice": func(ctx context.Context, c *sdk.Client, _ []json.RawMessage) (any, error) {
 		return nil, c.ResetDevice(ctx)
 	},

@@ -307,8 +307,8 @@ class OpenhongguoClient {
       CategoryPage.fromJson(_asMap(await _call('categoryLanding', [categoryId, options.toJson()])));
 
   /// 一集的播放模型；加密剧集同时给出内容密钥。
-  Future<PlaybackResult> resolvePlayback(String episodeId) async {
-    final j = _asMap(await _call('resolvePlayback', [episodeId]));
+  Future<PlaybackResult> resolvePlayback(String episodeId, [PlaybackOptions options = const PlaybackOptions()]) async {
+    final j = _asMap(await _call('resolvePlayback', [episodeId, options.toJson()]));
     return PlaybackResult(
       playback: Playback.fromJson(_asMap(j['playback'])),
       contentKey: j['contentKey'] is Map ? ContentKey.fromJson(_asMap(j['contentKey'])) : null,

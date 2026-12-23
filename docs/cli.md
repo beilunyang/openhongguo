@@ -108,6 +108,21 @@ openhongguo-cli 是 openhongguo 的命令行工具，命令名是 `ohg`。它可
 
 如果只下载一集，也可以用 `play <短剧> --episode N --download PATH`。
 
+#### 合集
+
+有些整部剧是用户账号上传的合集，搜索结果中标有「合集」。`search` 输出的这一行末尾是 `album`，ID 是合集 ID。
+
+合集中的每一集是一个单独的视频。`ohg album <合集 ID>` 按顺序列出这些视频。
+
+| 命令 | 作用 |
+|---|---|
+| `ohg download 纪元拾荒者` | 剧名匹配到合集时，下载整个合集 |
+| `ohg download 7681530808380689433 --album --episodes 1-3` | 按合集 ID 下载第 1～3 集 |
+
+集号是视频在合集中的位置。`--episodes`、`--dir`、`--jobs` 和 `--quality` 的用法与短剧相同。
+
+> **注意**：`play` 和 `danmaku` 只接受短剧。按剧名查找时，它们跳过搜索结果中的合集。
+
 ### 弹幕
 
 | 命令 | 作用 |
