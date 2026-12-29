@@ -34,6 +34,138 @@ public class Main {
         MetasecEmulator emu = bootPinned();
         switch (tool) {
             case "syscalls": syscalls(emu); break;
+            case "argustest": {
+                // Deterministic: pin rand and log every libc rand return + the resulting headers.
+                MetasecEmulator emu2 = new MetasecEmulator(new File(SO));
+                FixedRand rand = new FixedRand();
+                rand.install(emu2);
+                emu2.initSdk(new String(Files.readAllBytes(Paths.get(CONFIG)), StandardCharsets.UTF_8).trim());
+                emu2.waitForInit();
+                final boolean[] on = {false};
+                final int[] rc = {0};
+                final long b0 = emu2.moduleBase();
+                final long randAddr = emu2.emulator().getMemory().findModule("libc.so").findSymbolByName("rand", false).getAddress();
+                emu2.emulator().getBackend().hook_add_new(new com.github.unidbg.arm.backend.CodeHook() {
+                    @Override public void hook(Backend b, long address, int size, Object user) {
+                        if (!on[0]) return;
+                        rc[0]++;
+                        System.out.println("[rc" + rc[0] + "] ret=0x" + Long.toHexString(b.reg_read(Arm64Const.UC_ARM64_REG_X0).longValue()) + " lr=0x" + Long.toHexString(b.reg_read(Arm64Const.UC_ARM64_REG_LR).longValue() - b0));
+                    }
+                    @Override public void onAttach(com.github.unidbg.arm.backend.UnHook u) {}
+                    @Override public void detach() {}
+                }, randAddr, randAddr, null);
+                on[0] = true;
+                Map<String, String> h = emu2.getFeatureHash(URL, null);
+                on[0] = false;
+                System.out.println("ARGUS=" + h.get("X-Argus") + " LADON=" + h.get("X-Ladon") + " KH=" + h.get("X-Khronos"));
+                break;
+            }
+            case "argusbt": {
+                MetasecEmulator emu2 = new MetasecEmulator(new File(SO));
+                FixedRand rand = new FixedRand();
+                rand.log = true;
+                rand.install(emu2);
+                emu2.initSdk(new String(Files.readAllBytes(Paths.get(CONFIG)), StandardCharsets.UTF_8).trim());
+                emu2.waitForInit();
+                final boolean[] on = {false};
+                final long b0 = emu2.moduleBase();
+                final int[] cnt = {0};
+                emu2.emulator().getBackend().hook_add_new(new com.github.unidbg.arm.backend.CodeHook() {
+                    @Override public void hook(Backend b, long address, int size, Object user) {
+                        if (!on[0]) return;
+                        long lr = b.reg_read(Arm64Const.UC_ARM64_REG_LR).longValue();
+                        cnt[0]++;
+                        if (address - b0 == 0x295eb4L) {
+                            System.out.println("[site] pc=0x" + Long.toHexString(address - b0) + " x0=0x" + Long.toHexString(b.reg_read(Arm64Const.UC_ARM64_REG_X0).longValue()) + " x19=0x" + Long.toHexString(b.reg_read(Arm64Const.UC_ARM64_REG_X19).longValue()) + " x20=0x" + Long.toHexString(b.reg_read(Arm64Const.UC_ARM64_REG_X20).longValue()) + " x21=0x" + Long.toHexString(b.reg_read(Arm64Const.UC_ARM64_REG_X21).longValue()) + " x22=0x" + Long.toHexString(b.reg_read(Arm64Const.UC_ARM64_REG_X22).longValue()) + " fp=0x" + Long.toHexString(b.reg_read(Arm64Const.UC_ARM64_REG_FP).longValue()) + " sp=0x" + Long.toHexString(b.reg_read(Arm64Const.UC_ARM64_REG_SP).longValue()));
+                        }
+                    }
+                    @Override public void onAttach(com.github.unidbg.arm.backend.UnHook u) {}
+                    @Override public void detach() {}
+                }, b0, b0 + 0x500000L, null);
+                // Hook the rand() libc stub itself (same as FixedRand) to get its caller LR,
+                // and dump the caller's stack frame + x19 (which holds the time/clock value in the loop).
+                final long randAddr = emu2.emulator().getMemory().findModule("libc.so").findSymbolByName("rand", false).getAddress();
+                final int[] rc = {0};
+                emu2.emulator().getBackend().hook_add_new(new com.github.unidbg.arm.backend.CodeHook() {
+                    @Override public void hook(Backend b, long address, int size, Object user) {
+                        if (!on[0]) return;
+                        rc[0]++;
+                        long lr = b.reg_read(Arm64Const.UC_ARM64_REG_LR).longValue();
+                        long x19 = b.reg_read(Arm64Const.UC_ARM64_REG_X19).longValue();
+                        long x20 = b.reg_read(Arm64Const.UC_ARM64_REG_X20).longValue();
+                        long x21 = b.reg_read(Arm64Const.UC_ARM64_REG_X21).longValue();
+                        long fp = b.reg_read(Arm64Const.UC_ARM64_REG_FP).longValue();
+                        long sp = b.reg_read(Arm64Const.UC_ARM64_REG_SP).longValue();
+                        System.out.println("[rc" + rc[0] + "] lr=0x" + Long.toHexString(lr) + " x0=0x" + Long.toHexString(b.reg_read(Arm64Const.UC_ARM64_REG_X0).longValue()) + " x1=0x" + Long.toHexString(b.reg_read(Arm64Const.UC_ARM64_REG_X1).longValue()) + " x19=0x" + Long.toHexString(x19) + " x20=0x" + Long.toHexString(x20) + " x21=0x" + Long.toHexString(x21) + " fp=0x" + Long.toHexString(fp) + " sp=0x" + Long.toHexString(sp));
+                        if (rc[0] == 1) {
+                            try {
+                                byte[] st = b.mem_read(fp - 0x40, 0x200);
+                                StringBuilder sb = new StringBuilder();
+                                for (int i = 0; i < st.length; i++) sb.append(String.format("%02x", st[i] & 0xff));
+                                System.out.println("[rc1frame] " + sb);
+                            } catch (RuntimeException e) {}
+                        }
+                    }
+                    @Override public void onAttach(com.github.unidbg.arm.backend.UnHook u) {}
+                    @Override public void detach() {}
+                }, randAddr, randAddr, null);
+                on[0] = true;
+                Map<String, String> h = emu2.getFeatureHash(URL, null);
+                on[0] = false;
+                System.out.println("ARGUS=" + h.get("X-Argus") + " cnt=" + cnt[0] + " rc=" + rc[0]);
+                break;
+            }
+            case "argus": {
+                // Sign once, log rand()/clock read sites and the returned X-Argus/X-Ladon.
+                MetasecEmulator emu2 = new MetasecEmulator(new File(SO));
+                FixedRand rand = new FixedRand();
+                rand.log = true;
+                rand.install(emu2);
+                emu2.initSdk(new String(Files.readAllBytes(Paths.get(CONFIG)), StandardCharsets.UTF_8).trim());
+                emu2.waitForInit();
+                final boolean[] on = {false};
+                final int[] n = {0};
+                final int[] seen = {0};
+                final long b0 = emu2.moduleBase();
+                emu2.emulator().getBackend().hook_add_new(new com.github.unidbg.arm.backend.CodeHook() {
+                    @Override public void hook(Backend b, long address, int size, Object user) {
+                        if (!on[0]) return;
+                        long lr = b.reg_read(Arm64Const.UC_ARM64_REG_LR).longValue();
+                        if (lr == b0 + 0x295eb8L) {
+                            seen[0]++;
+                            if (seen[0] <= 6) {
+                                long x0 = b.reg_read(Arm64Const.UC_ARM64_REG_X0).longValue();
+                                long x1 = b.reg_read(Arm64Const.UC_ARM64_REG_X1).longValue();
+                                long x8 = b.reg_read(Arm64Const.UC_ARM64_REG_X8).longValue();
+                                long x9 = b.reg_read(Arm64Const.UC_ARM64_REG_X9).longValue();
+                                long x10 = b.reg_read(Arm64Const.UC_ARM64_REG_X10).longValue();
+                                long x11 = b.reg_read(Arm64Const.UC_ARM64_REG_X11).longValue();
+                                long x12 = b.reg_read(Arm64Const.UC_ARM64_REG_X12).longValue();
+                                long x19 = b.reg_read(Arm64Const.UC_ARM64_REG_X19).longValue();
+                                long x20 = b.reg_read(Arm64Const.UC_ARM64_REG_X20).longValue();
+                                long x21 = b.reg_read(Arm64Const.UC_ARM64_REG_X21).longValue();
+                                long sp = b.reg_read(Arm64Const.UC_ARM64_REG_SP).longValue();
+                                System.out.println("[randcall " + seen[0] + "] x0=" + Long.toHexString(x0) + " x1=" + Long.toHexString(x1) + " x8=" + Long.toHexString(x8) + " x9=" + Long.toHexString(x9) + " x10=" + Long.toHexString(x10) + " x11=" + Long.toHexString(x11) + " x12=" + Long.toHexString(x12) + " x19=" + Long.toHexString(x19) + " x20=" + Long.toHexString(x20) + " x21=" + Long.toHexString(x21) + " sp=" + Long.toHexString(sp));
+                                try {
+                                    byte[] st = b.mem_read(sp, 0x80);
+                                    StringBuilder sb = new StringBuilder();
+                                    for (int i = 0; i < st.length; i++) sb.append(String.format("%02x", st[i] & 0xff));
+                                    System.out.println("[randcall " + seen[0] + "] stack=" + sb);
+                                } catch (RuntimeException e) {}
+                            }
+                        }
+                    }
+                    @Override public void onAttach(com.github.unidbg.arm.backend.UnHook u) {}
+                    @Override public void detach() {}
+                }, b0 + 0x295eb8L, b0 + 0x295eb8L, null);
+                rand.sites.clear();
+                on[0] = true;
+                Map<String, String> h = emu2.getFeatureHash(URL, null);
+                on[0] = false;
+                System.out.println("ARGUS=" + h.get("X-Argus") + " LADON=" + h.get("X-Ladon") + " KH=" + h.get("X-Khronos"));
+                System.out.println("RAND_SITES=" + rand.sites + " seen=" + seen[0]);
+                break;
+            }
             case "b64": b64(emu); break;
             case "natives": natives(emu); break;
             case "sboxes": sboxes(emu); break;

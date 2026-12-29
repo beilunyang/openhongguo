@@ -183,9 +183,79 @@ public class SignerServer {
                     return;
                 }
                 Map<String, String> headers;
+                String overrideArgus = System.getenv("SIGNER_ARGUS");
+                String overrideLadon = System.getenv("SIGNER_LADON");
+                String fixNonce = System.getenv("SIGNER_FIX_NONCE");
+                // Optional real envelopes computed outside the emulator for the same request.
+                String envelopeUrl = System.getenv("SIGNER_ENVELOPE_URL");
+                String envelopeFile = System.getenv("SIGNER_ENVELOPE_FILE");
                 // One emulator, one CPU context: sign one request at a time.
                 synchronized (SignerServer.class) {
+                    emu.fixedArgusNonce = (fixNonce != null && !fixNonce.isEmpty()) ? Long.parseLong(fixNonce) : null;
+                    emu.captureNonces = (overrideArgus == null || overrideArgus.isEmpty());
                     headers = emu.getFeatureHash(url, body);
+                    if (overrideArgus != null && !overrideArgus.isEmpty()) headers.put("X-Argus", overrideArgus);
+                    if (overrideLadon != null && !overrideLadon.isEmpty()) headers.put("X-Ladon", overrideLadon);
+                    // Real Argus 551 / Ladon envelopes: the emulator (libmetasec_ml v04.10.03) returns the
+                    // 4-byte timestamp stubs; replace them with the real envelopes for the same khronos/query/body
+                    // computed by the rebuilt C++ signer (SIGNER_ENVELOPE_TOOL, default /tmp/ohg/argus_ladon_tool).
+                    String envTool = System.getenv("SIGNER_ENVELOPE_TOOL");
+                    if (envTool == null || envTool.isEmpty()) envTool = "/tmp/ohg/argus_ladon_tool";
+                    if (headers.containsKey("X-Argus") && new java.io.File(envTool).canExecute()) {
+                        try {
+                            String kh = headers.get("X-Khronos");
+                            int q = url.indexOf('?');
+                            String query = q < 0 ? "" : url.substring(q + 1);
+                            String aid = queryParam(url, "aid");
+                            if (aid == null || aid.isEmpty()) aid = "8662";
+                            String did = queryParam(url, "device_id"); if (did == null) did = "";
+                            String iid = queryParam(url, "iid"); if (iid == null) iid = "";
+                            String realBodyHex = body != null ? hex(body) : "";
+                            java.security.SecureRandom rnd = new java.security.SecureRandom();
+                            long an = rnd.nextInt() & 0xffffffffL, ln = rnd.nextInt() & 0xffffffffL;
+                            for (String what : new String[]{"argus", "ladon"}) {
+                                ProcessBuilder pb = new ProcessBuilder(envTool, query, realBodyHex, kh,
+                                        what.equals("argus") ? Long.toString(an) : Long.toString(ln), what, aid, did, iid);
+                                pb.redirectErrorStream(true);
+                                Process pr = pb.start();
+                                String out = new String(pr.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+                                pr.waitFor();
+                                if (out.startsWith("X-Argus=") || out.startsWith("X-Ladon=")) {
+                                    int eq = out.indexOf('=');
+                                    headers.put(what.equals("argus") ? "X-Argus" : "X-Ladon", out.substring(eq + 1));
+                                }
+                            }
+                            System.out.println("[envelope-real] replaced X-Argus/X-Ladon with real 551/ARX envelopes (kh=" + kh + ")");
+                        } catch (Exception e) {
+                            System.out.println("[envelope-real] failed: " + e);
+                        }
+                    }
+                    String headersJson = extractJsonString(reqBody, "headers_json");
+                    if (headersJson != null && !headersJson.isEmpty() && headers.containsKey("X-Argus")) {
+                        // Test hook: the built-in signer's headers for the same request. When the
+                        // built-in signer produced real envelopes (not 4-byte stubs), substitute
+                        // them and report the comparison. SIGNER_ENVELOPE_MODE=compare|override.
+                        String envMode = System.getenv("SIGNER_ENVELOPE_MODE");
+                        String cmp = compareEnvelopes(headers, headersJson);
+                        System.out.println("[envelope-compare] " + cmp);
+                        if ("override".equals(envMode)) {
+                            java.util.Map<String, String> go = parseHeadersJson(headersJson);
+                            if (go.containsKey("x-argus") && go.get("x-argus").length() > 8) {
+                                headers.put("X-Argus", go.get("x-argus"));
+                                headers.put("X-Ladon", go.get("x-ladon"));
+                                System.out.println("[envelope-override] real envelopes from built-in signer");
+                            }
+                        }
+                    }
+                    if (envelopeUrl != null && !envelopeUrl.isEmpty() && envelopeFile != null && !envelopeFile.isEmpty()
+                            && (envelopeUrl.equals(url) || envelopeUrl.equals("*"))) {
+                        String env = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(envelopeFile)), StandardCharsets.UTF_8).trim();
+                        String[] parts = env.split("\n");
+                        for (String part : parts) {
+                            int eq = part.indexOf('=');
+                            if (eq > 0) headers.put(part.substring(0, eq), part.substring(eq + 1));
+                        }
+                    }
                     String neptune = headers.get("X-Neptune");
                     if (headers.containsKey("X-Medusa")) {
                         failures = 0;
@@ -218,6 +288,60 @@ public class SignerServer {
                 sendError(exchange, 500, "internal error: " + e.getMessage());
             }
         }
+    }
+
+    /** Compares the emulator's X-Argus/X-Ladon with the Go signer's headers for the same request. */
+    private static String queryParam(String url, String key) {
+        int q = url.indexOf('?');
+        if (q < 0) return null;
+        for (String kv : url.substring(q + 1).split("&")) {
+            int e = kv.indexOf('=');
+            if (e > 0 && kv.substring(0, e).equals(key)) return kv.substring(e + 1);
+        }
+        return null;
+    }
+
+    private static String hex(byte[] b) {
+        StringBuilder sb = new StringBuilder();
+        for (byte x : b) sb.append(String.format("%02x", x & 0xff));
+        return sb.toString();
+    }
+
+    private static java.util.Map<String, String> parseHeadersJson(String headersJson) {
+        java.util.Map<String, String> go = new java.util.HashMap<>();
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("\"([^\"]+)\"\\s*:\\s*\"([^\"]*)\"").matcher(headersJson);
+        while (m.find()) go.put(m.group(1).toLowerCase(), m.group(2));
+        return go;
+    }
+
+    private static String compareEnvelopes(Map<String, String> emu, String headersJson) {
+        try {
+            java.util.Map<String, String> go = parseHeadersJson(headersJson);
+            StringBuilder sb = new StringBuilder();
+            sb.append("go_kh=").append(go.get("x-khronos")).append(" emu_kh=").append(emu.get("X-Khronos")).append(" go_argus=").append(go.get("x-argus") == null ? "null" : go.get("x-argus").substring(0, Math.min(10, go.get("x-argus").length()))).append(" ");
+            for (String k : new String[]{"x-argus", "x-ladon", "x-khronos", "x-helios", "x-gorgon"}) {
+                String g = go.get(k);
+                String e = emu.get(canonical(k));
+                if (g == null) { sb.append(k).append("=absent "); continue; }
+                boolean isStub = k.equals("x-argus") && g.length() == 8 || k.equals("x-ladon") && g.length() == 8;
+                sb.append(k).append(isStub ? "=stub" : (g.equals(e) ? "=equal" : "=diff"));
+                sb.append("(len ").append(g.length()).append("/").append(e == null ? 0 : e.length()).append(") ");
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            return "error " + e;
+        }
+    }
+
+    private static String canonical(String lower) {
+        switch (lower) {
+            case "x-argus": return "X-Argus";
+            case "x-ladon": return "X-Ladon";
+            case "x-khronos": return "X-Khronos";
+            case "x-helios": return "X-Helios";
+            case "x-gorgon": return "X-Gorgon";
+        }
+        return lower;
     }
 
     private static void sendJson(HttpExchange exchange, int code, String json) throws IOException {

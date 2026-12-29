@@ -6,6 +6,7 @@ import com.github.unidbg.Module;
 import com.github.unidbg.linux.android.AndroidResolver;
 import com.github.unidbg.linux.android.dvm.*;
 import com.github.unidbg.linux.android.dvm.array.ByteArray;
+import com.github.unidbg.linux.android.dvm.array.ArrayObject;
 import com.github.unidbg.linux.android.dvm.wrapper.DvmBoolean;
 import com.github.unidbg.memory.Memory;
 import com.github.unidbg.pointer.UnidbgPointer;
@@ -108,6 +109,7 @@ public class MetasecEmulator extends AbstractJni {
         configureSyscallHandler();
 
         if (!"0".equals(System.getenv("SIGNER_DEVICE_STATUS"))) installDeviceStatusPatch();
+        if (System.getenv("SIGNER_RAND_LOG") != null) installRandLog();
 
         if (System.getenv("EMU_TRACE") != null) installTrace();
         dm.callJNI_OnLoad(emulator);
@@ -138,6 +140,72 @@ public class MetasecEmulator extends AbstractJni {
      * key's final four bytes with the .so's memcpy (so+0x3a0840), which marks
      * the moment the plaintext is complete and still unencrypted.
      */
+    /** Logs each libc rand() value drawn while signing, so Medusa's rnd inputs can be recovered. */
+    private final java.util.List<Long> randLog = new ArrayList<>();
+    /** When set, libc rand() returns this value for the first draw of each signing call. */
+    public volatile Long fixedArgusNonce = null;
+    /** When true, log the first libc rand() draws of each signing call. */
+    public volatile boolean captureNonces = false;
+    private boolean fixedApplied;
+    private int signRandCount;
+    private void installRandLog() {
+        com.github.unidbg.Module libc = emulator.getMemory().findModule("libc.so");
+        long addr = libc.findSymbolByName("rand", false).getAddress();
+        final java.util.Random r = new java.util.Random();
+        emulator.getBackend().hook_add_new(new CodeHook() {
+            @Override public void hook(Backend b, long address, int size, Object user) {
+                long lr = b.reg_read(Arm64Const.UC_ARM64_REG_LR).longValue();
+                int v = r.nextInt() & 0x7fffffff;
+                if (signingActive) {
+                    randLog.add((long) v);
+                    System.out.println("[rand] " + v + " lr=0x" + Long.toHexString(lr));
+                    if (signRandCount == 0 && fixedArgusNonce != null && !fixedApplied) {
+                        fixedApplied = true;
+                        v = (int) (fixedArgusNonce & 0x7fffffff);
+                        System.out.println("[rand] fixed first draw -> " + v);
+                    }
+                    if (signRandCount == 0) {
+                        // Caller of the first libc rand() draw: the Argus nonce generator.
+                        System.out.println("[rand0] lr=0x" + Long.toHexString(lr) + " lr-so=0x" + Long.toHexString(lr - module.base));
+                        for (int r = 0; r < 20; r++) {
+                            long a = b.reg_read(Arm64Const.UC_ARM64_REG_X0 + r).longValue();
+                            System.out.println("[rand0] x" + r + "=0x" + Long.toHexString(a));
+                        }
+                        try {
+                            byte[] code = b.mem_read(lr - 16, 32);
+                            StringBuilder sb = new StringBuilder();
+                            for (byte c : code) sb.append(String.format("%02x", c & 0xff));
+                            System.out.println("[rand0] code=" + sb);
+                        } catch (RuntimeException e) {}
+                    }
+                    signRandCount++;
+                }
+                b.reg_write(Arm64Const.UC_ARM64_REG_X0, (long) v);
+                b.reg_write(Arm64Const.UC_ARM64_REG_PC, lr);
+            }
+            @Override public void onAttach(com.github.unidbg.arm.backend.UnHook u) {}
+            @Override public void detach() {}
+        }, addr, addr, null);
+    }
+
+    private void dumpMedusaMsg(Backend b) {
+        byte[] pat = {0x0a, 0x10, 0x2d, 0x4b, 0x4f, (byte)0xca, 0x49, 0x75, 0x0d, 0x43, 0x3f, (byte)0xb5, (byte)0xae, 0x2c, 0x22, 0x6d, (byte)0xcc, 0x56};
+        for (com.github.unidbg.memory.MemoryMap map : emulator.getMemory().getMemoryMap()) {
+            if ((map.prot & 2) == 0 || map.size > (64L << 20)) continue;
+            if (map.base >= module.base && map.base < module.base + module.size) continue;
+            byte[] region;
+            try { region = b.mem_read(map.base, map.size); } catch (RuntimeException e) { continue; }
+            int at = indexOf(region, pat, 0);
+            if (at >= 0) {
+                StringBuilder sb = new StringBuilder();
+                int n = Math.min(1200, region.length - at);
+                for (int i = 0; i < n; i++) sb.append(String.format("%02x", region[at + i] & 0xff));
+                System.out.println("[msgdump] at=0x" + Long.toHexString(map.base + at) + " hex=" + sb);
+                return;
+            }
+        }
+    }
+
     private void installDeviceStatusPatch() {
         long memcpy = module.base + 0x3a0840L;
         emulator.getBackend().hook_add_new(new CodeHook() {
@@ -149,7 +217,9 @@ public class MetasecEmulator extends AbstractJni {
                 } catch (RuntimeException e) {
                     return;
                 }
+                if (System.getenv("SIGNER_DUMP_MSG") != null) dumpMedusaMsg(b);
                 int patched = patchEmulatorStatus(b);
+                System.out.println("[openhongguo-signer] device status patch hook hit patched=" + patched);
                 if (patched == 0) {
                     System.out.println("[openhongguo-signer] device status patch: x-medusa plaintext not found");
                 }
@@ -921,6 +991,8 @@ public class MetasecEmulator extends AbstractJni {
 
         Backend backend = emulator.getBackend();
         signingActive = true;
+        fixedApplied = false;
+        signRandCount = 0;
         futexCallCount.set(0);
         futexAddrCounts.clear();
 
@@ -1163,8 +1235,32 @@ public class MetasecEmulator extends AbstractJni {
             case 0x9000001:
                 return null;
             default:
-                System.out.println("[openhongguo-signer] UNHANDLED opcode=0x" + Integer.toHexString(opcode));
-                return null;
+                {
+                    // Log every argument of an unhandled callback so the op can be identified.
+                    StringBuilder args = new StringBuilder();
+                    try {
+                        int argc = 6;
+                        for (int a = 3; a < 3 + argc; a++) {
+                            try {
+                                DvmObject<?> o = vaList.getObjectArg(a);
+                                if (o != null && o.getValue() != null) {
+                                    String v = String.valueOf(o.getValue());
+                                    args.append(" arg").append(a).append("=").append(v.length() > 120 ? v.substring(0, 120) : v);
+                                }
+                            } catch (Exception ignored) {}
+                        }
+                    } catch (Exception ignored) {}
+                    System.out.println("[openhongguo-signer] UNHANDLED opcode=0x" + Integer.toHexString(opcode) + args);
+                    if (System.getenv("SIGNER_DUMP_OPS") != null) {
+                        long lr = -1;
+                        try {
+                            // VaList: the return address is not exposed; log handle + string args instead.
+                            DvmObject<?> s3 = vaList.getObjectArg(3);
+                            System.out.println("[oparg] a3=" + (s3 == null ? "null" : String.valueOf(s3.getValue())) + " a4=" + vaList.getObjectArg(4) + " a5=" + vaList.getObjectArg(5));
+                        } catch (Exception ignored) {}
+                    }
+                    return null;
+                }
         }
     }
 
@@ -1246,7 +1342,7 @@ public class MetasecEmulator extends AbstractJni {
             case "android/content/Context->getApplicationContext()Landroid/content/Context;":
                 return dvmObject;
             default:
-                logCb("obj " + signature);
+                logCb("obj " + signature + " receiver=" + (dvmObject != null && dvmObject.getValue() != null ? String.valueOf(dvmObject.getValue()) : "null"));
                 try {
                     return super.callObjectMethodV(vm, dvmObject, signature, vaList);
                 } catch (UnsupportedOperationException e) {
