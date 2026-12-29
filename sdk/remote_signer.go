@@ -46,6 +46,13 @@ func (t *remoteSigner) sign(ctx context.Context, req *Request) error {
 	if len(req.Body) > 0 {
 		in["body_hex"] = hex.EncodeToString(req.Body)
 	}
+	if len(req.Headers) > 0 {
+		// 把内置签名器算出的头也交给签名服务，便于对同一次请求做逐字节对照
+		// （测试工具使用；服务端忽略未知字段）。
+		if b, err := json.Marshal(req.Headers); err == nil {
+			in["headers_json"] = string(b)
+		}
+	}
 	if err := enc.Encode(in); err != nil {
 		return err
 	}

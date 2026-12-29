@@ -34,6 +34,13 @@ func xGorgon(query string, body []byte, hasBody bool, khronos, random uint32) st
 // first two bytes key the cipher and are sent as bytes 4 and 5 (08 00 under
 // the emulator, 00 00 on a clean device; v04.06.04 used 40 01).
 func xGorgonFlags(query string, body []byte, hasBody bool, khronos, random uint32, flags []byte) string {
+	return xGorgonFlagsWithCode(query, body, hasBody, khronos, random, flags, medusaV5SDKCode)
+}
+
+// xGorgonFlagsWithCode is xGorgonFlags with an explicit SDK code word in the cipher input:
+// 0x040a0300 for openhongguo's libmetasec_ml v04.10.03 (the emulator signer) and 0x05030420
+// for the 48.1.4 app's libmetasec_ov.so (168/168 captured app traffic, gorgon8404).
+func xGorgonFlagsWithCode(query string, body []byte, hasBody bool, khronos, random uint32, flags []byte, sdkCode uint32) string {
 	queryMD5 := md5Raw([]byte(query))
 	bodyMD5 := [16]byte{}
 	if hasBody {
@@ -43,7 +50,7 @@ func xGorgonFlags(query string, body []byte, hasBody bool, khronos, random uint3
 	input = append(input, queryMD5[:4]...)
 	input = append(input, bodyMD5[:4]...)
 	input = append(input, 0, 0, 0, 0)
-	input = append(input, le32(medusaV5SDKCode)...)
+	input = append(input, le32(sdkCode)...)
 	input = append(input, be32(khronos)...)
 	key := []byte{0x4a, flags[0], 0x16, byte((random >> 8) & 255), 0x47, 0x6c, flags[1], byte(random & 255)}
 	out := rc4Gorgon(input, key)

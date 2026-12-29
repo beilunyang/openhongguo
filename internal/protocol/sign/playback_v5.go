@@ -54,6 +54,18 @@ func (s *PlaybackV5Signer) Sign(pairs [][2]string, nowMillis int64, body []byte,
 			"x-helios":  heliosV5(ts, ent.HeliosRandom),
 			"x-medusa":  assembleMedusaV5(medusaIn, queryValue(query, "device_id"), requestMedusaEnv(query, queryValue(query, "device_id")), ent.medusaRandom()),
 		}
+		aid := playbackAID(query)
+		argusNonce, ladonNonce := randUint32(), randUint32()
+		if entropy != nil {
+			if entropy.ArgusNonce != 0 {
+				argusNonce = entropy.ArgusNonce
+			}
+			if entropy.LadonNonce != 0 {
+				ladonNonce = entropy.LadonNonce
+			}
+		}
+		headers["x-argus"] = argusHeader(query, bodyMD5, ts, argusNonce, aid, queryValue(query, "device_id"), queryValue(query, "iid"))
+		headers["x-ladon"] = ladonHeaderForRequest(query, ts, ladonNonce)
 		if body != nil {
 			headers["Content-Type"] = "application/json; charset=utf-8"
 			headers["x-ss-stub"] = strings.ToUpper(hex.EncodeToString(bodyMD5[:]))

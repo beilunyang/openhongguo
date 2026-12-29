@@ -63,8 +63,17 @@ func SignPlaybackPOST(path string, pairs [][2]string, nowMillis int64, deviceID,
 		bodyMD5 = md5Raw(body)
 	}
 	aid := playbackAID(query)
-	headers["x-argus"] = argusHeader(query, bodyMD5, ts, randUint32(), aid, queryValue(query, "device_id"), queryValue(query, "iid"))
-	headers["x-ladon"] = ladonHeader(ts, randUint32(), aid)
+	argusNonce, ladonNonce := randUint32(), randUint32()
+	if entropy != nil {
+		if entropy.ArgusNonce != 0 {
+			argusNonce = entropy.ArgusNonce
+		}
+		if entropy.LadonNonce != 0 {
+			ladonNonce = entropy.LadonNonce
+		}
+	}
+	headers["x-argus"] = argusHeader(query, bodyMD5, ts, argusNonce, aid, queryValue(query, "device_id"), queryValue(query, "iid"))
+	headers["x-ladon"] = ladonHeaderForRequest(query, ts, ladonNonce)
 	return query, headers
 }
 
@@ -136,8 +145,15 @@ func argusHeader(query string, bodyMD5 [16]byte, ts, nonce uint32, aid, deviceID
 // ladonHeader builds the x-ladon value for timestamp ts and app id aid, keyed
 // by md5(nonce || aid) and prefixed with the little-endian nonce.
 func ladonHeader(ts, nonce uint32, aid string) string {
+	return ladonHeaderWithAid(ts, nonce, aid, aid, playbackLicenseID)
+}
+
+// ladonHeaderWithAid builds x-ladon with separate key aid and plaintext aid and an
+// explicit license id. The app's /common/ endpoint keys by the query aid (e.g.
+// 331163) while the plaintext keeps the app id 1233 and license 2142840551.
+func ladonHeaderWithAid(ts, nonce uint32, aidKey, aidPlain, licenseID string) string {
 	seed := le32(nonce)
-	digest := md5.Sum(append(append([]byte{}, seed...), aid...))
+	digest := md5.Sum(append(append([]byte{}, seed...), aidKey...))
 	hexKey := []byte(hex.EncodeToString(digest[:]))
 
 	var keys [34]uint64
@@ -154,7 +170,7 @@ func ladonHeader(ts, nonce uint32, aid string) string {
 		k = x ^ bits.RotateLeft64(k, 3)
 	}
 
-	plain := pkcs7([]byte(strconv.FormatUint(uint64(ts), 10) + "-" + playbackLicenseID + "-" + aid))
+	plain := pkcs7([]byte(strconv.FormatUint(uint64(ts), 10) + "-" + licenseID + "-" + aidPlain))
 	for at := 0; at < len(plain); at += 16 {
 		a := binary.LittleEndian.Uint64(plain[at:])
 		b := binary.LittleEndian.Uint64(plain[at+8:])
@@ -166,6 +182,29 @@ func ladonHeader(ts, nonce uint32, aid string) string {
 		binary.LittleEndian.PutUint64(plain[at+8:], b)
 	}
 	return base64.StdEncoding.EncodeToString(append(seed, plain...))
+}
+
+// ladonHeaderForRequest picks the Ladon profile the app uses for the query.
+// The common endpoint (/common/?aid=331163...) keys by the query aid while the
+// plaintext keeps the app id 1233 and license 2142840551; everything else uses
+// the playback license 1611921764 with key aid == plaintext aid.
+func ladonHeaderForRequest(query string, ts, nonce uint32) string {
+	qaid := queryValue(query, "aid")
+	if qaid == "1967" || qaid == "8662" {
+		// The player (and the playback golden vectors) use the 1611921764 license.
+		return ladonHeader(ts, nonce, qaid)
+	}
+	// Captured app traffic (48.1.4, 163/163): x-ladon decrypts as "<khronos>-2142840551-<aid>"
+	// with the key derived from the query aid (1233 when the query has no aid). The /common/
+	// endpoint (aid=331163) keys by its query aid while the plaintext keeps the app id 1233.
+	if qaid == "" {
+		return ladonHeaderWithAid(ts, nonce, "1233", "1233", "2142840551")
+	}
+	plainAid := qaid
+	if qaid != "1233" {
+		plainAid = "1233"
+	}
+	return ladonHeaderWithAid(ts, nonce, qaid, plainAid, "2142840551")
 }
 
 // simonEncrypt encrypts each 16-byte block of plain in place with Simon 64/128.

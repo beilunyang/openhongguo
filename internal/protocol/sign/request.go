@@ -62,7 +62,10 @@ func signRequest(path string, pairs [][2]string, nowMillis int64, deviceID, vers
 	headers := map[string]string{
 		"Accept":                    "application/json; charset=utf-8,application/x-protobuf",
 		"x-xs-from-web":             "0",
-		"x-ss-req-ticket":           strconv.FormatUint(ticket, 10),
+		// The app's x-ss-req-ticket is the request wall-clock in ms, a few ms after
+		// _rticket (captured 48.1.4: ticket - _rticket in 0..58 ms). It is not part of
+		// any signature; keep it equal to the signed ticket unless entropy pins a jitter.
+		"x-ss-req-ticket":           strconv.FormatUint(ticket+uint64(ent.TicketJitter), 10),
 		"x-tt-request-tag":          "t=0;n=0",
 		"sdk-version":               "2",
 		"passport-sdk-version":      "50561",
@@ -149,5 +152,6 @@ func drawEntropy(nowMillis int64) Entropy {
 		PackedRandom:  binary.LittleEndian.Uint32(buf[8:12]),
 		GorgonRandom:  uint32(binary.LittleEndian.Uint16(buf[12:14])),
 		HeliosRandom:  binary.LittleEndian.Uint32(buf[12:16]),
+		TicketJitter:  uint16(binary.LittleEndian.Uint16(buf[8:10]) % 59),
 	}
 }

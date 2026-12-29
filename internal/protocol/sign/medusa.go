@@ -11,6 +11,9 @@ type Entropy struct {
 	PackedRandom  uint32
 	GorgonRandom  uint32
 	HeliosRandom  uint32
+	ArgusNonce    uint32
+	LadonNonce    uint32
+	TicketJitter  uint16
 }
 
 func xmxor(data, key []byte) []byte {
